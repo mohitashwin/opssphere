@@ -154,6 +154,8 @@ Spring Boot 4 specifics that shape the code (see ADR-001):
   - Passwords: BCrypt strength 12.
   - CSRF: disabled for `/api/auth/login` style endpoints is *not* required (no ambient auth); refresh/logout rely on SameSite=Strict + required `X-Requested-With` header on mutations (double-submit style defense). CORS locked to the frontend origin.
 - **Consequences:** stateless scaling, no server session store; logout is instant via refresh-token revocation; short access-token life limits stolen-token damage.
+- **Known limitation — access-token revocation:** access tokens are stateless and are *not* checked against the database, so server-side revocation of an already-issued access token is not possible; a logged-out/disabled user's access token remains usable until it expires (≤15 minutes). Mitigations: short TTL, refresh-token revocation stops any *new* tokens from being issued, and admin role/disabling changes take effect on the next token issuance. A token blocklist (Redis/db) was rejected as unnecessary complexity for this scope.
+- **Related controls (Phase 3):** login rate limiting (in-memory, per email+IP, 429 after N failures; per-instance state, resets on restart); `DemoUserGuard` disables `*@opssphere.local` accounts when the `prod` profile is active; `JwtService` fails startup if the signing secret is missing or shorter than 32 bytes.
 - **Alternatives rejected:** server sessions (simpler CSRF story but couples scalability and complicates the "understand tokens" interview story); localStorage JWT (persistable by XSS — rejected on security grounds).
 
 ### ADR-003 — Modular monolith over microservices
