@@ -1,0 +1,202 @@
+# OpsSphere — Architecture
+
+Version 1.0 — Phase 1 deliverable
+Companion to `REQUIREMENTS.md` and `DATABASE_DESIGN.md`
+
+## 1. Style: Layered Modular Monolith
+
+One deployable backend (Spring Boot) and one frontend SPA (React), each with clear internal boundaries. Modules are package-level with narrow public surfaces (service interfaces), not separate processes. This gives microservice-like clarity without distributed-system cost — the right tradeoff for a product of this size and a team of one (see ADR-003).
+
+```mermaid
+flowchart TB
+    subgraph Client
+        BROWSER[Browser: React SPA served as static files in prod / Vite dev server in dev]
+    end
+
+    subgraph Backend["Backend (single Spring Boot process)"]
+        CTRL[Controllers<br/>REST DTOs · validation · HTTP mapping]
+        SEC[Security layer<br/>JWT filter · SecurityFilterChain · method authz]
+        SVC[Services<br/>business rules · workflow · SLA · transactions]
+        REPO[Repositories<br/>Spring Data JPA · queries]
+        EVT[Domain events<br/>ApplicationEvent → audit listener]
+    end
+
+    subgraph Data
+        PG[(PostgreSQL 17<br/>Flyway migrations)]
+    end
+
+    subgraph Ops
+        SWAGGER[Swagger UI / OpenAPI]
+        ACT[Actuator health]
+    end
+
+    BROWSER -->|HTTPS JSON + Bearer token| SEC
+    SEC --> CTRL
+    CTRL --> SVC
+    SVC --> REPO
+    SVC --> EVT
+    EVT --> SVC
+    REPO --> PG
+    CTRL -.-> SWAGGER
+    SEC -.-> ACT
+```
+
+Layer rules:
+
+1. Controllers parse/validate HTTP, map DTOs, and call exactly one service. No business logic in controllers.
+2. Services own transactions (`@Transactional`), workflow rules, SLA math and authorization decisions that need data (e.g. "is this my incident?").
+3. Repositories only query; no business rules.
+4. Entities never leak to the HTTP layer — DTOs in/out (avoids lazy-loading surprises and over-exposure).
+5. Cross-cutting: global exception handler translates exceptions to structured error JSON; audit listener consumes domain events.
+
+## 2. Package Structure (backend)
+
+```text
+com.opssphere
+├── config/            # OpenAPI, CORS, async, constants
+├── security/          # SecurityFilterChain, JWT filter, UserDetails service
+├── auth/              # login/refresh/logout/me endpoints + tokens
+├── common/
+│   ├── exception/     # ApiError, GlobalExceptionHandler, business exceptions
+│   ├── dto/           # PageResponse, ErrorResponse
+│   └── validation/    # shared validators
+├── user/              # users, roles (ADMIN management)
+├── incident/          # incidents, comments, history, workflow engine
+├── sla/               # policies, deadline calculation
+├── analytics/         # aggregate queries
+└── audit/             # audit entity, event listener, admin query API
+```
+
+Each feature module follows: `controller / service / repository / entity / dto` (where applicable).
+
+## 3. Package Structure (frontend)
+
+```text
+src/
+├── pages/            # route-level screens (Login, Dashboard, TicketList, TicketDetail, Admin*)
+├── components/       # reusable UI (Table, StatusBadge, ConfirmDialog, FormField…)
+├── layouts/          # AppShell: sidebar + topbar + outlet; AuthLayout
+├── hooks/            # useAuth, useTickets, usePagination, useToast
+├── services/         # api client (fetch wrapper + auth), resource modules
+├── types/            # TypeScript interfaces mirroring API DTOs
+├── utils/            # date/SLA formatting, status transitions map, constants
+└── test/             # vitest setup + component tests
+```
+
+## 4. Authentication Flow
+
+```mermaid
+sequenceDiagram
+    participant U as Browser (React)
+    participant API as Auth API
+    participant SEC as Security filter
+    participant DB as PostgreSQL
+
+    U->>API: POST /api/auth/login {email, password}
+    API->>DB: verify BCrypt hash
+    API-->>U: 200 {accessToken, user} + Set-Cookie refreshToken (httpOnly, SameSite=Strict)
+    U->>U: keep access token in memory (not localStorage)
+    loop each request
+        U->>API: Authorization: Bearer <accessToken>
+        API->>SEC: validate JWT signature/expiry, load roles
+        SEC->>API: proceed or 401
+    end
+    U->>API: POST /api/auth/refresh (cookie auto-sent)
+    API->>DB: validate + rotate refresh token (old one revoked)
+    API-->>U: new accessToken (+ new cookie)
+    Note over U,DB: Reuse of an already-rotated token → revoke family → 401 → re-login
+    U->>API: POST /api/auth/logout
+    API->>DB: revoke refresh token
+    API-->>U: 204
+```
+
+Rationale: access tokens live only in memory (XSS cannot persist them), refresh tokens are httpOnly cookies (JS cannot read them) with rotation (theft is detectable). CSRF risk on refresh/logout endpoints is mitigated by SameSite=Strict cookies plus a custom header requirement on state-changing calls — documented in ADR-002.
+
+## 5. Technology Version Matrix (verified 2026-12-12)
+
+| Component | Version | Source of truth |
+|---|---|---|
+| Java (Temurin) | 21.0.13.1+2 LTS | installed, `java -version` |
+| Spring Boot | **4.2.0** (current stable) | spring.io/projects/spring-boot |
+| Spring Security | 7.2.x (managed by Boot) | Boot dependency management |
+| springdoc-openapi | 3.2.1 (Boot 4.2 line) | springdoc compatibility matrix |
+| PostgreSQL | 17.12 server, driver 42.7.x managed | `psql --version` |
+| Flyway | via `spring-boot-starter-flyway` + `flyway-database-postgresql` | Boot 4 module split |
+| Maven | Wrapper (`mvnw`) only — no global install | CI-compatible |
+| Node.js | 24.18.0 (installed) | `node -v` |
+| React / Vite / Tailwind | 19.x / 8.x / 4.x (CSS-first, `@tailwindcss/vite`) | create-vite + Tailwind docs |
+| Vitest / Testing Library | 5.x / latest | Vite ecosystem |
+
+Spring Boot 4 specifics that shape the code (see ADR-001):
+
+- Starters renamed: `spring-boot-starter-webmvc` (was `-web`), Flyway got its own starter.
+- Spring Security 7: lambda DSL only — `authorizeHttpRequests(auth -> …)`, no `.and()`; CSRF is **on by default** and must be consciously configured for a token API.
+- Jackson 3 (`tools.jackson`) is the default JSON mapper.
+- Hibernate 7 / Spring Data 2025.1 under the hood; `@Version` optimistic locking unchanged.
+
+## 6. Architecture Decision Records
+
+### ADR-001 — Spring Boot 4.2.0 on Java 21
+
+- **Status:** Accepted (user decision, 2026-12-12)
+- **Context:** Requirement said "Spring Boot 3". Verification of official docs (spring.io) on 2026-12-12: current stable is 4.2.0; OSS support for 3.5.x ended 2026-06-30; actively supported lines are 4.0.x (ends 2026-12-31), 4.1.x (ends 2027-07-31), 4.2.x (ends 2027-12-31).
+- **Decision:** Spring Boot 4.2.0 + Java 21 LTS.
+- **Consequences:** current security patches; slightly newer ecosystem (Security 7, Jackson 3) requires Boot-4-specific configuration — captured in this document. Interview note: be ready to explain the Boot 3 → 4 differences (lambda DSL CSRF defaults, starter renames, Jackson 3).
+- **Alternatives rejected:** 3.5.16 (OSS-EOL), 4.1.3 (supported but not latest stable).
+
+### ADR-002 — Authentication: JWT access + rotating refresh cookie
+
+- **Status:** Accepted
+- **Context:** SPA + stateless REST API; requirement asks for "session or token-based authentication using an appropriate secure design".
+- **Decision:**
+  - Access token: JWT, HS256 (secret from env var), 15-minute expiry, contains `sub`, `roles`, `email`. Sent in `Authorization: Bearer`. Held in memory only.
+  - Refresh token: opaque random 256-bit value, SHA-256 hashed in `refresh_tokens` table, 7-day expiry, httpOnly + SameSite=Strict cookie, **rotated on every refresh**; reuse detection revokes the family.
+  - Passwords: BCrypt strength 12.
+  - CSRF: disabled for `/api/auth/login` style endpoints is *not* required (no ambient auth); refresh/logout rely on SameSite=Strict + required `X-Requested-With` header on mutations (double-submit style defense). CORS locked to the frontend origin.
+- **Consequences:** stateless scaling, no server session store; logout is instant via refresh-token revocation; short access-token life limits stolen-token damage.
+- **Alternatives rejected:** server sessions (simpler CSRF story but couples scalability and complicates the "understand tokens" interview story); localStorage JWT (persistable by XSS — rejected on security grounds).
+
+### ADR-003 — Modular monolith over microservices
+
+- **Status:** Accepted
+- **Decision:** single backend process, feature packages with service-layer APIs, one database.
+- **Consequences:** one deploy, one transactional store, no network partitions; modularity enforced by package rules + tests. Extracting a module later (e.g. analytics) remains possible because cross-module calls go through service interfaces, not entity access.
+- **Alternatives rejected:** microservices (ops overhead, distributed transactions — unjustified for this scale).
+
+### ADR-004 — Flyway migrations over JPA `ddl-auto`
+
+- **Status:** Accepted
+- **Decision:** schema changes only through versioned SQL in `src/main/resources/db/migration` (`V1__init.sql`, `V2__…`). `spring.jpa.hibernate.ddl-auto=none` in every profile. Testcontainers-free local dev uses the same PostgreSQL instance.
+- **Consequences:** schema is reviewable in git, reproducible across environments, and CI can run migrations against a real database. Interview note: explain why `update`/`create` is dangerous in production.
+- **Alternatives rejected:** `ddl-auto` (uncontrolled drift), Liquibase (XML/YAML heavier for this project).
+
+### ADR-005 — Server-side pagination/filtering contract
+
+- **Status:** Accepted
+- **Decision:** all list endpoints accept `page` (0-based), `size` (default 20, max 100), `sort` (whitelisted fields), plus module-specific filters. Response envelope: `{ content, page, size, totalElements, totalPages }`. Filtering/sorting happen in the database via JPQL/QueryDSL-free Spring Data specifications — never in Java memory.
+- **Consequences:** predictable performance and one consistent frontend table component.
+
+### ADR-006 — Audit logging via domain events
+
+- **Status:** Accepted
+- **Decision:** services publish `DomainEvent` subclasses (`IncidentCreatedEvent`, `StatusChangedEvent`, …) inside the same transaction; an `@Async`-free `AuditListener` (synchronous, same TX so audit + action commit atomically) writes `audit_logs`. Reads are ADMIN-only query API.
+- **Consequences:** auditable actions are explicit in code; adding a new audited action = publish an event, not editing an audit service. Synchronous write keeps audit and business change in one transaction (no "action without audit" rows).
+- **Alternatives rejected:** JPA entity listeners (hidden, hard to include actor context), AOP annotations (magic, error-prone ordering).
+
+## 7. Error Handling Contract
+
+All errors return a single shape:
+
+```json
+{ "timestamp": "...", "status": 409, "error": "Conflict",
+  "code": "INVALID_TRANSITION", "message": "Cannot move CLOSED to IN_PROGRESS",
+  "path": "/api/incidents/INC-20261212-0042/transition", "fieldErrors": [] }
+```
+
+Mapping: validation → 400 `VALIDATION_ERROR`; unauthenticated → 401; forbidden → 403; not found → 404; business rule (workflow/SLA) → 409; optimistic-lock conflict → 409 `CONFLICT`; unexpected → 500 (generic message, full stack only in server log).
+
+## 8. Frontend–Backend Interaction
+
+- Dev: Vite dev server on 5173 proxies `/api` → `localhost:8080` (no CORS pain during development).
+- Prod: Spring Boot serves the built `dist/` as static content (single origin, single container) — simplifies cookies and deployment.
+- Data fetching: a small typed `apiClient` wrapper attaches the in-memory access token, handles 401 → refresh-once → retry, and maps errors to a toast. No heavyweight data library in v1 (keep dependencies honest).
