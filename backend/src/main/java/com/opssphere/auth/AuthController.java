@@ -32,12 +32,15 @@ public class AuthController {
     private final AuthService authService;
     private final boolean cookieSecure;
     private final Duration refreshTtl;
+    private final com.opssphere.security.ClientAddressResolver clientAddressResolver;
 
     public AuthController(
             AuthService authService,
             RefreshTokenService refreshTokenService,
+            com.opssphere.security.ClientAddressResolver clientAddressResolver,
             @Value("${opssphere.cookie.secure:false}") boolean cookieSecure) {
         this.authService = authService;
+        this.clientAddressResolver = clientAddressResolver;
         this.cookieSecure = cookieSecure;
         this.refreshTtl = refreshTokenService.refreshTtl();
     }
@@ -45,7 +48,7 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(
             @Valid @RequestBody LoginRequest request, HttpServletRequest servletRequest) {
-        AuthService.AuthResult result = authService.login(request, clientIp(servletRequest));
+        AuthService.AuthResult result = authService.login(request, clientAddressResolver.resolve(servletRequest));
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, cookie(result.refreshToken(), refreshTtl).toString())
                 .body(result.response());
@@ -94,13 +97,5 @@ public class AuthController {
                 .path("/api/auth")
                 .maxAge(maxAge)
                 .build();
-    }
-
-    private String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
     }
 }

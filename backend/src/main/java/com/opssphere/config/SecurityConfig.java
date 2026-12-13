@@ -43,13 +43,16 @@ public class SecurityConfig {
     private final JwtService jwtService;
     private final SecurityErrorHandlers securityErrorHandlers;
     private final String[] allowedOrigins;
+    private final boolean apiDocsEnabled;
 
     public SecurityConfig(
             JwtService jwtService,
             SecurityErrorHandlers securityErrorHandlers,
-            @Value("${opssphere.cors.allowed-origins:http://localhost:5173}") String allowedOrigins) {
+            @Value("${opssphere.cors.allowed-origins:http://localhost:5173}") String allowedOrigins,
+            @Value("${opssphere.api-docs.enabled:true}") boolean apiDocsEnabled) {
         this.jwtService = jwtService;
         this.securityErrorHandlers = securityErrorHandlers;
+        this.apiDocsEnabled = apiDocsEnabled;
         this.allowedOrigins = Arrays.stream(allowedOrigins.split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
@@ -62,11 +65,17 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
-                        .requestMatchers("/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
-                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                        .anyRequest().authenticated())
+                .authorizeHttpRequests(auth -> {
+                    if (apiDocsEnabled) {
+                        auth.requestMatchers(
+                                "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
+                    }
+                    auth
+                            .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                            .requestMatchers("/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
+                            .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                            .anyRequest().authenticated();
+                })
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt
                                 .decoder(jwtDecoder())

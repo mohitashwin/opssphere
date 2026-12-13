@@ -56,7 +56,15 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ApiError> handleApi(ApiException ex, HttpServletRequest request) {
-        return error(ex.getStatus(), ex.getCode(), ex.getMessage(), request);
+        ApiError body = new ApiError(
+                java.time.Instant.now().toString(),
+                ex.getStatus().value(),
+                ex.getStatus().getReasonPhrase(),
+                ex.getCode(),
+                ex.getMessage(),
+                request.getRequestURI(),
+                ex.getFieldErrors());
+        return ResponseEntity.status(ex.getStatus()).body(body);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
