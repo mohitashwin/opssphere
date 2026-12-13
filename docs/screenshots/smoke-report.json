@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-13T14:11:20.992Z",
+  "generatedAt": "2026-12-13T14:28:51.730Z",
   "results": [
     {
       "name": "login page renders",
@@ -28,6 +28,16 @@
     },
     {
       "name": "T1 assignment via dialog works",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "T3 start work via UI",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "T4 resolve with note via UI",
       "ok": true,
       "detail": ""
     },

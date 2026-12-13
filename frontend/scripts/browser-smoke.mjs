@@ -125,6 +125,15 @@ async function login(email, password) {
   await evaluate(`document.querySelector('form button[type="submit"]').click()`)
 }
 
+async function logout() {
+  await evaluate(`document.querySelector('[aria-haspopup="menu"]')?.click()`)
+  await sleep(300)
+  await evaluate(
+    `[...document.querySelectorAll('[role="menuitem"]')].find(b => b.textContent.includes('Sign out'))?.click()`,
+  )
+  await waitFor(`location.pathname === '/login'`, 'logout returns to login', 8000)
+}
+
 async function main() {
   await waitForDevTools()
   const listRes = await fetch(`http://127.0.0.1:${PORT}/json/list`)
@@ -210,9 +219,12 @@ async function main() {
     await sleep(500)
     await evaluate(`(() => {
       const sel = document.querySelector('[role="dialog"] select')
-      if (!sel || sel.options.length < 2) return false
+      if (!sel) return false
+      const opts = [...sel.options]
+      const target = opts.find(o => /ENGINEER/i.test(o.textContent)) ?? opts[1]
+      if (!target || !target.value) return false
       const proto = window.HTMLSelectElement.prototype
-      Object.getOwnPropertyDescriptor(proto, 'value').set.call(sel, sel.options[1].value)
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(sel, target.value)
       sel.dispatchEvent(new Event('change', { bubbles: true }))
       return true
     })()`)
@@ -236,6 +248,74 @@ async function main() {
     assert('T1 assignment via dialog works', false, 'Assign button not found')
   }
 
+  // 6b. Engineer session: T3 start work + T4 resolve via UI
+  await logout()
+  await login('engineer1@opssphere.local', 'DevPass!2026')
+  await waitFor(
+    `location.pathname === '/' && document.body.innerText.includes('Welcome back')`,
+    'engineer dashboard',
+  )
+  await navigate(`/incidents/${ticketNumber}`)
+  await waitFor(`document.body.innerText.includes('Workflow')`, 'detail as engineer')
+  await sleep(500)
+  const started = await evaluate(`(() => {
+    const btn = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Start work')
+    if (!btn) return false
+    btn.click()
+    return true
+  })()`)
+  await waitFor(
+    `![...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Start work')`,
+    'T3 applied (Start work button gone)',
+    8000,
+  ).then(
+    () => assert('T3 start work via UI', started === true),
+    () => assert('T3 start work via UI', false, 'button never transitioned'),
+  )
+  await evaluate(`(() => {
+    const btn = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Resolve')
+    if (!btn) return false
+    btn.click()
+    return true
+  })()`)
+  await waitFor(`document.querySelector('[role="dialog"]')`, 'resolve dialog')
+  await sleep(400)
+  await evaluate(`(() => {
+    const ta = document.querySelector('[role="dialog"] textarea')
+    if (!ta) return false
+    const proto = window.HTMLTextAreaElement.prototype
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(
+      ta,
+      'Reseated the HDMI cable and replaced the port adapter; display no longer flickers.',
+    )
+    ta.dispatchEvent(new Event('input', { bubbles: true }))
+    return true
+  })()`)
+  await evaluate(`(() => {
+    const dlg = document.querySelector('[role="dialog"]')
+    const btn = [...dlg.querySelectorAll('button')].find(b => b.textContent.trim() === 'Resolve')
+    btn.click()
+    return true
+  })()`)
+  await waitFor(
+    `document.body.innerText.includes('Resolved') && !document.querySelector('[role="dialog"]')`,
+    'resolved state',
+    8000,
+  ).then(
+    () => assert('T4 resolve with note via UI', true),
+    () => assert('T4 resolve with note via UI', false),
+  )
+  await sleep(400)
+  await shot('04b-incident-resolved')
+
+  // back to admin for the remaining admin-only checks
+  await logout()
+  await login('admin@opssphere.local', 'DevPass!2026')
+  await waitFor(
+    `location.pathname === '/' && document.body.innerText.includes('Welcome back')`,
+    'admin re-login',
+  )
+
   // 7. Incident list with the new row
   await navigate('/incidents')
   await waitFor(`document.body.innerText.includes(${JSON.stringify(ticketNumber)})`, 'list row')
@@ -244,7 +324,7 @@ async function main() {
 
   // 8. Filters (status dropdown triggers a server query)
   const statusSelect = await evaluate(
-    `(() => { const s = [...document.querySelectorAll('select')].find(x => x.options[0]?.textContent === 'All statuses'); if (!s) return false; const proto = window.HTMLSelectElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(s, 'OPEN'); s.dispatchEvent(new Event('change', { bubbles: true })); return true })()`,
+    `(() => { const s = [...document.querySelectorAll('select')].find(x => x.options[0]?.textContent === 'All statuses'); if (!s) return false; const proto = window.HTMLSelectElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(s, 'RESOLVED'); s.dispatchEvent(new Event('change', { bubbles: true })); return true })()`,
   )
   await sleep(700)
   assert('status filter applied', statusSelect === true)
