@@ -1,1 +1,41 @@
 @import 'tailwindcss';
+
+/* Class-based dark mode (Tailwind 4 default follows prefers-color-scheme). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    'Helvetica Neue',
+    Arial,
+    sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+.dark body {
+  background-color: #020617;
+  color: #f1f5f9;
+}
+
+/* Consistent focus ring for keyboard navigation. */
+:focus-visible {
+  outline-offset: 2px;
+}

@@ -1,0 +1,70 @@
+{
+  "generatedAt": "2026-12-13T14:11:20.992Z",
+  "results": [
+    {
+      "name": "login page renders",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "invalid credentials message shown",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "admin login lands on dashboard",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "admin sees Users nav item",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "incident created via UI",
+      "ok": true,
+      "detail": "INC-20261213-0001"
+    },
+    {
+      "name": "T1 assignment via dialog works",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "incident appears in the list",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "status filter applied",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "admin user management page renders",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "dark theme toggles",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile layout renders",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "employee does NOT see Users nav item",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "employee does not see admin's unrelated incidents",
+      "ok": true,
+      "detail": "scope enforced server-side"
+    }
+  ]
+}
