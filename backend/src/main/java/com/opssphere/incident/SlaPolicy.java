@@ -59,7 +59,15 @@ public class SlaPolicy {
         return resolutionMinutes;
     }
 
+    public void setResolutionMinutes(int resolutionMinutes) {
+        this.resolutionMinutes = resolutionMinutes;
+    }
+
     public boolean isActive() {
         return active;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
     }
 }

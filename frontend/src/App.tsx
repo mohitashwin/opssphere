@@ -12,6 +12,8 @@ import { IncidentCreatePage } from './pages/IncidentCreatePage'
 import { IncidentDetailPage } from './pages/IncidentDetailPage'
 import { IncidentEditPage } from './pages/IncidentEditPage'
 import { AdminUsersPage } from './pages/AdminUsersPage'
+import { AdminAuditPage } from './pages/AdminAuditPage'
+import { AdminSlaPage } from './pages/AdminSlaPage'
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -77,6 +79,22 @@ export function App() {
                     element={
                       <RequireRole roles={['ADMIN']}>
                         <AdminUsersPage />
+                      </RequireRole>
+                    }
+                  />
+                  <Route
+                    path="admin/audit"
+                    element={
+                      <RequireRole roles={['ADMIN']}>
+                        <AdminAuditPage />
+                      </RequireRole>
+                    }
+                  />
+                  <Route
+                    path="admin/sla"
+                    element={
+                      <RequireRole roles={['ADMIN']}>
+                        <AdminSlaPage />
                       </RequireRole>
                     }
                   />

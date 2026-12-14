@@ -69,9 +69,10 @@ public class AuthController {
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(
             @CookieValue(name = RefreshTokenService.COOKIE_NAME, required = false) String presentedToken,
-            @RequestHeader(name = REQUESTED_WITH_HEADER, required = false) String requestedWith) {
+            @RequestHeader(name = REQUESTED_WITH_HEADER, required = false) String requestedWith,
+            HttpServletRequest servletRequest) {
         requireRequestedWith(requestedWith);
-        authService.logout(presentedToken);
+        authService.logout(presentedToken, clientAddressResolver.resolve(servletRequest));
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO).toString())
                 .build();

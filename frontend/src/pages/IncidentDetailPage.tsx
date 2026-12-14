@@ -34,8 +34,11 @@ import { Modal } from '../components/ui/Modal'
 import { Textarea, Select } from '../components/ui/Form'
 import { ErrorState, Spinner } from '../components/ui/States'
 import { formatDate, formatDateTimeShort, slaRemaining } from '../utils/format'
-
-const REOPEN_WINDOW_HOURS = 72
+import {
+  availableActions,
+  REOPEN_WINDOW_HOURS,
+  type ActionKey,
+} from '../utils/transitions'
 
 function Title({ children }: { children: React.ReactNode }) {
   return (
@@ -43,6 +46,17 @@ function Title({ children }: { children: React.ReactNode }) {
       {children}
     </div>
   )
+}
+
+const ACTION_ICONS: Record<ActionKey, typeof PlayCircle> = {
+  assign: UserPlus,
+  reassign: UserPlus,
+  t2: UserPlus,
+  t3: PlayCircle,
+  t4: CheckCircle2,
+  t5: RotateCcw,
+  t6: XCircle,
+  t7: RotateCcw,
 }
 
 export function IncidentDetailPage() {
@@ -163,100 +177,57 @@ export function IncidentDetailPage() {
   })
 
   // ---- action availability (server remains the authority) -----------------
+  // The pure T1–T7 rules live in utils/transitions; this component only maps
+  // the returned descriptors to icons, dialogs and mutation calls.
   const actions = useMemo(() => {
     const data = incident.data
     if (!data || !user) return []
-    const isAdminActor = hasRole(user, 'ADMIN')
-    const isReporter = data.reporterId === user.id
-    const isAssigneeActor =
-      data.assigneeId === user.id && hasRole(user, 'ENGINEER', 'ADMIN')
+    return availableActions(
+      {
+        status: data.status,
+        reporterId: data.reporterId,
+        assigneeId: data.assigneeId,
+        resolvedAt: data.resolvedAt,
+      },
+      { id: user.id, roles: user.roles },
+      now,
+    )
+  }, [incident.data, user, now])
 
-    type Action = {
-      key: string
-      label: string
-      icon: typeof PlayCircle
-      variant: 'primary' | 'secondary' | 'danger'
-      onClick: () => void
-    }
-    const list: Action[] = []
+  /** T2 is rendered inside the assignment dialog, not in the title bar. */
+  const titleActions = actions.filter((a) => a.rule !== 'T2')
+  const canUnassign = actions.some((a) => a.rule === 'T2')
 
-    if (isAdminActor && (data.status === 'OPEN' || data.status === 'ASSIGNED')) {
-      list.push({
-        key: 'assign',
-        label: data.status === 'OPEN' ? 'Assign' : 'Reassign / unassign',
-        icon: UserPlus,
-        variant: 'primary',
-        onClick: () => {
-          setAssigneeId('')
-          setDialog('assign')
-        },
-      })
+  const runAction = (key: ActionKey) => {
+    const data = incident.data
+    if (!data) return
+    switch (key) {
+      case 'assign':
+      case 'reassign':
+        setAssigneeId('')
+        setDialog('assign')
+        break
+      case 't2':
+        break // executed from inside the assignment dialog
+      case 't3':
+        transitionMutation.mutate({ to: 'IN_PROGRESS', expectedVersion: data.version })
+        break
+      case 't4':
+        setResolutionNote('')
+        setNoteError(null)
+        setDialog('resolve')
+        break
+      case 't5':
+        setDialog('reopen')
+        break
+      case 't6':
+        setDialog('close')
+        break
+      case 't7':
+        setDialog('reopenClosed')
+        break
     }
-    if (data.status === 'ASSIGNED' && (isAdminActor || isAssigneeActor)) {
-      list.push({
-        key: 't3',
-        label: 'Start work',
-        icon: PlayCircle,
-        variant: 'primary',
-        onClick: () => transitionMutation.mutate({ to: 'IN_PROGRESS', expectedVersion: data.version }),
-      })
-    }
-    if (data.status === 'IN_PROGRESS' && (isAdminActor || isAssigneeActor)) {
-      list.push({
-        key: 't4',
-        label: 'Resolve',
-        icon: CheckCircle2,
-        variant: 'primary',
-        onClick: () => {
-          setResolutionNote('')
-          setNoteError(null)
-          setDialog('resolve')
-        },
-      })
-    }
-    if (data.status === 'RESOLVED' && isAdminActor) {
-      list.push({
-        key: 't6',
-        label: 'Close',
-        icon: XCircle,
-        variant: 'secondary',
-        onClick: () => setDialog('close'),
-      })
-    }
-    if (data.status === 'RESOLVED' && !isAdminActor && isReporter) {
-      const resolvedAt = data.resolvedAt ? new Date(data.resolvedAt).getTime() : 0
-      const withinWindow = resolvedAt > 0 && now < resolvedAt + REOPEN_WINDOW_HOURS * 3600_000
-      if (withinWindow) {
-        list.push({
-          key: 't5',
-          label: 'Reopen',
-          icon: RotateCcw,
-          variant: 'secondary',
-          onClick: () => setDialog('reopen'),
-        })
-      }
-    }
-    if (data.status === 'RESOLVED' && isAdminActor) {
-      // ADMIN can also reopen a resolved incident (T5) at any time.
-      list.push({
-        key: 't5',
-        label: 'Reopen',
-        icon: RotateCcw,
-        variant: 'secondary',
-        onClick: () => setDialog('reopen'),
-      })
-    }
-    if (data.status === 'CLOSED' && isAdminActor) {
-      list.push({
-        key: 't7',
-        label: 'Reopen from closed',
-        icon: RotateCcw,
-        variant: 'secondary',
-        onClick: () => setDialog('reopenClosed'),
-      })
-    }
-    return list
-  }, [incident.data, user, now, transitionMutation])
+  }
 
   const canComment = user !== null
   const canTroubleshoot = hasRole(user, 'ENGINEER', 'ADMIN')
@@ -335,22 +306,25 @@ export function IncidentDetailPage() {
               </Button>
             </Link>
           )}
-          {actions.map((a) => (
-            <Button
-              key={a.key}
-              variant={a.variant}
-              size="sm"
-              onClick={a.onClick}
-              loading={
-                (a.key === 'assign' && assignMutation.isPending) ||
-                (a.key === 'resolve' && transitionMutation.isPending) ||
-                (['t3', 't5', 't6', 't7'].includes(a.key) && transitionMutation.isPending)
-              }
-            >
-              <a.icon className="h-3.5 w-3.5" aria-hidden="true" />
-              {a.label}
-            </Button>
-          ))}
+          {titleActions.map((a) => {
+            const Icon = ACTION_ICONS[a.key]
+            return (
+              <Button
+                key={a.key}
+                variant={a.variant}
+                size="sm"
+                onClick={() => runAction(a.key)}
+                loading={
+                  a.via === 'assignee'
+                    ? assignMutation.isPending
+                    : transitionMutation.isPending
+                }
+              >
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                {a.label}
+              </Button>
+            )
+          })}
         </span>
       </Title>
 
@@ -661,7 +635,7 @@ export function IncidentDetailPage() {
             <Button variant="secondary" onClick={() => setDialog(null)} disabled={assignMutation.isPending}>
               Cancel
             </Button>
-            {data.status === 'ASSIGNED' && (
+            {canUnassign && (
               <Button
                 variant="secondary"
                 loading={assignMutation.isPending}

@@ -54,6 +54,13 @@ public class Incident {
     @Column(name = "sla_deadline", nullable = false)
     private Instant slaDeadline;
 
+    /**
+     * Current SLA window number (1 at creation, +1 on every reopen T5/T7).
+     * Breach rows are keyed by cycle so historical breaches survive reopening.
+     */
+    @Column(name = "sla_cycle", nullable = false)
+    private int slaCycle = 1;
+
     @Column(name = "resolved_at")
     private Instant resolvedAt;
 
@@ -98,9 +105,14 @@ public class Incident {
 
     @PrePersist
     void onCreate() {
+        // Null-guarded so backdated demo fixtures can set their own timestamps.
         Instant now = Instant.now();
-        createdAt = now;
-        updatedAt = now;
+        if (createdAt == null) {
+            createdAt = now;
+        }
+        if (updatedAt == null) {
+            updatedAt = now;
+        }
     }
 
     @PreUpdate
@@ -184,6 +196,14 @@ public class Incident {
         this.slaDeadline = slaDeadline;
     }
 
+    public int getSlaCycle() {
+        return slaCycle;
+    }
+
+    public void setSlaCycle(int slaCycle) {
+        this.slaCycle = slaCycle;
+    }
+
     public Instant getResolvedAt() {
         return resolvedAt;
     }
@@ -204,8 +224,18 @@ public class Incident {
         return createdAt;
     }
 
+    /** Fixture hook for backdated demo/test data only. */
+    public void setCreatedAt(Instant createdAt) {
+        this.createdAt = createdAt;
+    }
+
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    /** Fixture hook for backdated demo/test data only. */
+    public void setUpdatedAt(Instant updatedAt) {
+        this.updatedAt = updatedAt;
     }
 
     public Long getVersion() {

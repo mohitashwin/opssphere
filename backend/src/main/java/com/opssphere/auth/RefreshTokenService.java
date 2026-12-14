@@ -74,12 +74,17 @@ public class RefreshTokenService {
 
     /** Logout: revoke the presented token if present (idempotent). */
     @Transactional
-    public void revoke(String presentedToken) {
+    /** Revokes the presented token; returns the owning user, or null if unknown. */
+    public User revoke(String presentedToken) {
         if (presentedToken == null || presentedToken.isBlank()) {
-            return;
+            return null;
         }
-        repository.findByTokenHash(sha256(presentedToken))
-                .ifPresent(t -> t.revoke(Instant.now()));
+        return repository.findByTokenHash(sha256(presentedToken))
+                .map(t -> {
+                    t.revoke(Instant.now());
+                    return t.getUser();
+                })
+                .orElse(null);
     }
 
     @Transactional

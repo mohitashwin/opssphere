@@ -1,5 +1,8 @@
 package com.opssphere.user;
 
+import com.opssphere.audit.AuditActions;
+import com.opssphere.audit.AuditService;
+import com.opssphere.audit.event.AuditEvent;
 import com.opssphere.common.exception.ApiException;
 import com.opssphere.user.dto.CreateUserRequest;
 import com.opssphere.user.dto.UpdateEnabledRequest;
@@ -25,15 +28,21 @@ public class UserService {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AuditService auditService;
 
-    public UserService(UserRepository userRepository, RoleRepository roleRepository, PasswordEncoder passwordEncoder) {
+    public UserService(
+            UserRepository userRepository,
+            RoleRepository roleRepository,
+            PasswordEncoder passwordEncoder,
+            AuditService auditService) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.passwordEncoder = passwordEncoder;
+        this.auditService = auditService;
     }
 
     @Transactional
-    public UserResponse create(CreateUserRequest request) {
+    public UserResponse create(CreateUserRequest request, long actorId) {
         String email = request.email().trim().toLowerCase(Locale.ROOT);
         if (userRepository.existsByEmail(email)) {
             throw ApiException.conflict("DUPLICATE_EMAIL", "A user with this email already exists");
@@ -46,7 +55,11 @@ public class UserService {
                 request.lastName().trim(),
                 true);
         user.getRoles().addAll(roles);
-        return toResponse(userRepository.save(user));
+        User saved = userRepository.save(user);
+        auditService.record(new AuditEvent(
+                actorId, AuditActions.USER_CREATED, "USER", saved.getId(),
+                "Created user " + email + " with roles " + request.roles(), null));
+        return toResponse(saved);
     }
 
     @Transactional(readOnly = true)
@@ -58,7 +71,7 @@ public class UserService {
     }
 
     @Transactional
-    public UserResponse setEnabled(long id, UpdateEnabledRequest request) {
+    public UserResponse setEnabled(long id, UpdateEnabledRequest request, long actorId) {
         User user = find(id);
         boolean enable = request.enabled();
         if (!enable && user.isEnabled() && user.hasRole("ADMIN") && userRepository.countEnabledAdmins() <= 1) {
@@ -66,12 +79,19 @@ public class UserService {
                     "Cannot deactivate the last enabled administrator");
         }
         user.setEnabled(enable);
-        return toResponse(userRepository.save(user));
+        User saved = userRepository.save(user);
+        auditService.record(new AuditEvent(
+                actorId,
+                enable ? AuditActions.USER_ENABLED : AuditActions.USER_DISABLED,
+                "USER", saved.getId(),
+                (enable ? "Enabled" : "Disabled") + " user " + saved.getEmail(), null));
+        return toResponse(saved);
     }
 
     @Transactional
-    public UserResponse setRoles(long id, UpdateRolesRequest request) {
+    public UserResponse setRoles(long id, UpdateRolesRequest request, long actorId) {
         User user = find(id);
+        Set<String> oldRoles = user.getRoles().stream().map(Role::getName).collect(Collectors.toSet());
         Set<Role> newRoles = resolveRoles(request.roles());
         boolean removingAdmin = user.hasRole("ADMIN")
                 && newRoles.stream().noneMatch(r -> r.getName().equals("ADMIN"));
@@ -81,7 +101,12 @@ public class UserService {
         }
         user.getRoles().clear();
         user.getRoles().addAll(newRoles);
-        return toResponse(userRepository.save(user));
+        User saved = userRepository.save(user);
+        Set<String> newRoleNames = saved.getRoles().stream().map(Role::getName).collect(Collectors.toSet());
+        auditService.record(new AuditEvent(
+                actorId, AuditActions.USER_ROLES_CHANGED, "USER", saved.getId(),
+                "Roles of " + saved.getEmail() + ": " + oldRoles + " -> " + newRoleNames, null));
+        return toResponse(saved);
     }
 
     private User find(long id) {

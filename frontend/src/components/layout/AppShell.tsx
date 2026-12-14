@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   ChevronDown,
+  Clock,
+  History,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -52,6 +54,8 @@ export function AppShell() {
   ]
   if (hasRole(user, 'ADMIN')) {
     navItems.push({ to: '/admin/users', label: 'Users', icon: ShieldCheck })
+    navItems.push({ to: '/admin/sla', label: 'SLA policies', icon: Clock })
+    navItems.push({ to: '/admin/audit', label: 'Audit log', icon: History })
   }
 
   const handleLogout = async () => {

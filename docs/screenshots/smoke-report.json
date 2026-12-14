@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-13T14:28:51.730Z",
+  "generatedAt": "2026-12-14T07:06:46.665Z",
   "results": [
     {
       "name": "login page renders",
@@ -17,6 +17,21 @@
       "detail": ""
     },
     {
+      "name": "dashboard renders analytics charts",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "SLA compliance metric shown",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "engineer workload card shown for admin",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "admin sees Users nav item",
       "ok": true,
       "detail": ""
@@ -24,7 +39,7 @@
     {
       "name": "incident created via UI",
       "ok": true,
-      "detail": "INC-20261213-0001"
+      "detail": "INC-20261214-0001"
     },
     {
       "name": "T1 assignment via dialog works",
@@ -57,6 +72,21 @@
       "detail": ""
     },
     {
+      "name": "SLA policy page lists policies",
+      "ok": true,
+      "detail": "4 rows"
+    },
+    {
+      "name": "audit log lists entries",
+      "ok": true,
+      "detail": "20 entries"
+    },
+    {
+      "name": "audit log contains login events",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "dark theme toggles",
       "ok": true,
       "detail": ""
@@ -68,6 +98,11 @@
     },
     {
       "name": "employee does NOT see Users nav item",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "employee does NOT see Audit log nav item",
       "ok": true,
       "detail": ""
     },

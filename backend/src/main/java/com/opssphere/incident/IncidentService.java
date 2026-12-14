@@ -1,11 +1,16 @@
 package com.opssphere.incident;
 
+import com.opssphere.audit.AuditActions;
+import com.opssphere.audit.AuditService;
+import com.opssphere.audit.event.AuditEvent;
 import com.opssphere.common.dto.PageResponse;
 import com.opssphere.common.exception.ApiError;
 import com.opssphere.common.exception.ApiException;
 import com.opssphere.incident.dto.*;
 import com.opssphere.incident.workflow.IncidentStateMachine;
 import com.opssphere.security.UserPrincipal;
+import com.opssphere.sla.SlaBreachKind;
+import com.opssphere.sla.SlaBreachRepository;
 import com.opssphere.user.User;
 import com.opssphere.user.UserRepository;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -51,6 +56,8 @@ public class IncidentService {
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
     private final Duration reopenWindow;
+    private final AuditService auditService;
+    private final SlaBreachRepository slaBreachRepository;
 
     public IncidentService(
             IncidentRepository incidentRepository,
@@ -63,6 +70,8 @@ public class IncidentService {
             TicketNumberGenerator ticketNumberGenerator,
             TransactionTemplate transactionTemplate,
             Clock clock,
+            AuditService auditService,
+            SlaBreachRepository slaBreachRepository,
             @org.springframework.beans.factory.annotation.Value(
                     "${opssphere.incident.reopen-window-hours:72}") long reopenWindowHours) {
         this.incidentRepository = incidentRepository;
@@ -75,6 +84,8 @@ public class IncidentService {
         this.ticketNumberGenerator = ticketNumberGenerator;
         this.transactionTemplate = transactionTemplate;
         this.clock = clock;
+        this.auditService = auditService;
+        this.slaBreachRepository = slaBreachRepository;
         this.reopenWindow = Duration.ofHours(reopenWindowHours);
     }
 
@@ -114,6 +125,10 @@ public class IncidentService {
                             slaDeadline));
                     history(incident, principal, "CREATE", null, IncidentStatus.OPEN,
                             "Incident reported by " + fullName(reporter));
+                    auditService.record(new AuditEvent(
+                            principal.id(), AuditActions.INCIDENT_CREATED, "INCIDENT", incident.getId(),
+                            "Created " + ticket + " (" + request.priority() + "): "
+                                    + request.title().trim(), null));
                     return detail(incident, principal);
                 });
             } catch (DataIntegrityViolationException e) {
@@ -248,7 +263,11 @@ public class IncidentService {
         }
         history(incident, principal, "UPDATE", incident.getStatus(), incident.getStatus(),
                 "Updated: " + String.join(", ", changed));
-        return detail(incidentRepository.save(incident), principal);
+        Incident saved = incidentRepository.save(incident);
+        auditService.record(new AuditEvent(
+                principal.id(), AuditActions.INCIDENT_UPDATED, "INCIDENT", saved.getId(),
+                "Updated " + saved.getTicketNumber() + ": " + String.join(", ", changed), null));
+        return detail(saved, principal);
     }
 
     // ---------------------------------------------------------------- assign
@@ -260,6 +279,7 @@ public class IncidentService {
         requireExpectedVersion(incident, request.expectedVersion());
 
         Long targetId = request.assigneeId();
+        String auditDetails;
         switch (incident.getStatus()) {
             case OPEN -> {
                 if (targetId == null) {
@@ -269,6 +289,7 @@ public class IncidentService {
                 User assignee = requireAssignable(targetId);
                 incident.setAssignee(assignee);
                 incident.setStatus(IncidentStatus.ASSIGNED);
+                auditDetails = "Assigned " + incident.getTicketNumber() + " to " + fullName(assignee);
                 history(incident, principal, "ASSIGN", IncidentStatus.OPEN, IncidentStatus.ASSIGNED,
                         "Assigned to " + fullName(assignee));
             }
@@ -277,12 +298,17 @@ public class IncidentService {
                     User previous = incident.getAssignee();
                     incident.setAssignee(null);
                     incident.setStatus(IncidentStatus.OPEN);
+                    auditDetails = "Unassigned " + incident.getTicketNumber()
+                            + (previous != null ? " (was " + fullName(previous) + ")" : "");
                     history(incident, principal, "ASSIGN", IncidentStatus.ASSIGNED, IncidentStatus.OPEN,
                             "Unassigned" + (previous != null ? " (was " + fullName(previous) + ")" : ""));
                 } else {
                     User assignee = requireAssignable(targetId);
                     User previous = incident.getAssignee();
                     incident.setAssignee(assignee);
+                    incident.setStatus(IncidentStatus.ASSIGNED);
+                    auditDetails = "Reassigned " + incident.getTicketNumber()
+                            + " to " + fullName(assignee);
                     history(incident, principal, "ASSIGN", IncidentStatus.ASSIGNED, IncidentStatus.ASSIGNED,
                             "Reassigned from "
                                     + (previous != null ? fullName(previous) : "nobody")
@@ -292,7 +318,11 @@ public class IncidentService {
             default -> throw ApiException.conflict("INVALID_TRANSITION",
                     "Cannot change assignee while status is " + incident.getStatus());
         }
-        return detail(incidentRepository.save(incident), principal);
+        Incident saved = incidentRepository.save(incident);
+        auditService.record(new AuditEvent(
+                principal.id(), AuditActions.INCIDENT_ASSIGNED, "INCIDENT", saved.getId(),
+                auditDetails, null));
+        return detail(saved, principal);
     }
 
     // ----------------------------------------------------------- transition
@@ -344,6 +374,21 @@ public class IncidentService {
                 }
                 incident.setResolvedAt(now);
                 details = "Resolution: " + note;
+                // FR-S5: a resolution after the effective deadline is a breach
+                // immediately — recorded here so it exists even if the
+                // scheduler has not run (UNIQUE constraint keeps it singular).
+                if (now.isAfter(incident.getSlaDeadline())) {
+                    int recorded = slaBreachRepository.insertIfAbsent(
+                            incident.getId(), incident.getSlaCycle(),
+                            SlaBreachKind.RESOLVED_LATE.name(), now, incident.getSlaDeadline());
+                    if (recorded > 0) {
+                        auditService.record(AuditEvent.system(
+                                AuditActions.SLA_BREACHED, "INCIDENT", incident.getId(),
+                                "SLA breached (resolved late) on " + incident.getTicketNumber()
+                                        + " cycle " + incident.getSlaCycle()
+                                        + "; deadline was " + incident.getSlaDeadline()));
+                    }
+                }
             }
             case RESOLVED -> { // T5 (reopen) or T6 (close)
                 if (to == IncidentStatus.IN_PROGRESS) {
@@ -355,9 +400,10 @@ public class IncidentService {
                                 incident.getSlaDeadline().plus(Duration.between(reference, now)));
                     }
                     incident.setResolvedAt(null);
+                    incident.setSlaCycle(incident.getSlaCycle() + 1);
                     details = "Reopened after resolution; SLA deadline shifted by "
                             + (reference != null ? Duration.between(reference, now).toMinutes() : 0)
-                            + " minutes";
+                            + " minutes; now cycle " + incident.getSlaCycle();
                 } else {
                     requireRole(principal, "ADMIN");
                     incident.setClosedAt(now);
@@ -376,15 +422,21 @@ public class IncidentService {
                 incident.setResolvedAt(null);
                 incident.setClosedAt(null);
                 incident.setAssignee(null);
+                incident.setSlaCycle(incident.getSlaCycle() + 1);
                 details = "Reopened from closed state; assignee cleared; SLA deadline shifted by "
                         + (reference != null ? Duration.between(reference, now).toMinutes() : 0)
-                        + " minutes";
+                        + " minutes; now cycle " + incident.getSlaCycle();
             }
         }
 
         incident.setStatus(to);
         history(incident, principal, "STATUS", from, to, details);
-        return detail(incidentRepository.save(incident), principal);
+        Incident saved = incidentRepository.save(incident);
+        auditService.record(new AuditEvent(
+                principal.id(), AuditActions.INCIDENT_STATUS_CHANGED, "INCIDENT", saved.getId(),
+                saved.getTicketNumber() + ": " + from + " -> " + to
+                        + (details != null ? " (" + details + ")" : ""), null));
+        return detail(saved, principal);
     }
 
     // -------------------------------------------------------------- comments
@@ -403,6 +455,10 @@ public class IncidentService {
                 .orElseThrow(() -> ApiException.notFound("User not found"));
         Comment comment = commentRepository.save(
                 new Comment(incident, author, request.body().trim(), kind));
+        auditService.record(new AuditEvent(
+                principal.id(), AuditActions.COMMENT_ADDED, "INCIDENT", incident.getId(),
+                "Comment (" + kind + ") added to " + incident.getTicketNumber()
+                        + " (" + request.body().trim().length() + " chars)", null));
         return new CommentResponse(
                 comment.getId(),
                 author.getId(),

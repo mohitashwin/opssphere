@@ -184,6 +184,22 @@ async function main() {
   await shot('02-dashboard-admin')
   assert('admin login lands on dashboard', true)
 
+  // 3b. Phase 6: analytics dashboard
+  await waitFor(
+    `document.querySelectorAll('svg.recharts-surface').length >= 2`,
+    'dashboard charts rendered',
+    8000,
+  ).then(
+    () => assert('dashboard renders analytics charts', true),
+    () => assert('dashboard renders analytics charts', false, 'recharts SVG missing'),
+  )
+  const hasCompliance = await evaluate(
+    `document.body.innerText.includes('SLA compliance')`,
+  )
+  assert('SLA compliance metric shown', hasCompliance === true)
+  const hasWorkload = await evaluate(`document.body.innerText.includes('Engineer workload')`)
+  assert('engineer workload card shown for admin', hasWorkload === true)
+
   // 4. Role-aware nav: admin sees Users
   const adminSeesUsers = await evaluate(`Boolean(document.querySelector('a[href="/admin/users"]'))`)
   assert('admin sees Users nav item', adminSeesUsers === true)
@@ -337,6 +353,32 @@ async function main() {
   await shot('07-admin-users')
   assert('admin user management page renders', true)
 
+  // 9b. Phase 6: SLA policy management
+  await navigate('/admin/sla')
+  await waitFor(
+    `location.pathname === '/admin/sla' && document.body.innerText.includes('FR-S6')`,
+    'sla policy page',
+  )
+  await sleep(400)
+  const slaRows = await evaluate(`document.querySelectorAll('tbody tr').length`)
+  assert('SLA policy page lists policies', slaRows >= 4, `${slaRows} rows`)
+  await shot('12-admin-sla')
+
+  // 9c. Phase 6: audit log viewer
+  await navigate('/admin/audit')
+  await waitFor(
+    `location.pathname === '/admin/audit' && document.body.innerText.includes('read-only')`,
+    'audit page',
+  )
+  await sleep(500)
+  const auditRows = await evaluate(`document.querySelectorAll('tbody tr').length`)
+  assert('audit log lists entries', auditRows >= 1, `${auditRows} entries`)
+  await shot('13-admin-audit')
+  const auditHasLogin = await evaluate(
+    `document.body.innerText.includes('AUTH_LOGIN_SUCCESS')`,
+  )
+  assert('audit log contains login events', auditHasLogin === true)
+
   // 10. Dark theme toggle
   await navigate('/')
   await waitFor(`document.body.innerText.includes('Welcome back')`, 'dashboard')
@@ -381,6 +423,10 @@ async function main() {
     `Boolean(document.querySelector('a[href="/admin/users"]'))`,
   )
   assert('employee does NOT see Users nav item', employeeSeesUsers === false)
+  const employeeSeesAudit = await evaluate(
+    `Boolean(document.querySelector('a[href="/admin/audit"]'))`,
+  )
+  assert('employee does NOT see Audit log nav item', employeeSeesAudit === false)
   await shot('10-dashboard-employee')
 
   // 13. Employee creates own incident and sees only their scope

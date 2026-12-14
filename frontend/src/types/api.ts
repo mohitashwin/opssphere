@@ -150,3 +150,122 @@ export const INCIDENT_PRIORITIES: IncidentPriority[] = [
 ]
 
 export const SORT_FIELDS = ['CREATED', 'UPDATED', 'SLA_DEADLINE', 'TICKET', 'PRIORITY'] as const
+
+// ------------------------------------------------------------ analytics (Phase 6)
+
+export interface KeyCount {
+  key: string
+  count: number
+}
+
+export interface CategoryCount {
+  id: number | null
+  name: string
+  count: number
+}
+
+/** One aggregate payload for the dashboard (FR-D1). */
+export interface AnalyticsSummary {
+  total: number
+  open: number
+  resolvedStatus: number
+  openCritical: number
+  resolvedInWindow: number
+  slaOnTime: number
+  slaCompliancePercent: number
+  breachedCount: number
+  avgResolutionMinutes: number
+  byStatus: KeyCount[]
+  byPriority: KeyCount[]
+  byCategory: CategoryCount[]
+}
+
+export interface TrendPoint {
+  day: string
+  count: number
+}
+
+export interface AnalyticsTrends {
+  created: TrendPoint[]
+  resolved: TrendPoint[]
+}
+
+export interface DeadlineIncident {
+  id: number
+  ticketNumber: string
+  title: string
+  priority: IncidentPriority
+  status: IncidentStatus
+  assigneeName: string | null
+  slaDeadline: string
+  minutesRemaining: number
+}
+
+export interface DeadlinesResponse {
+  overdue: DeadlineIncident[]
+  upcoming: DeadlineIncident[]
+}
+
+export interface BreachedIncident {
+  breachId: number
+  cycle: number
+  breachKind: 'OVERDUE_ACTIVE' | 'RESOLVED_LATE'
+  detectedAt: string
+  deadlineAt: string
+  incidentId: number
+  ticketNumber: string
+  title: string
+  priority: IncidentPriority
+  status: IncidentStatus
+}
+
+export interface WorkloadRow {
+  userId: number
+  name: string
+  email: string
+  openCount: number
+  resolvedCount: number
+  breachedCount: number
+}
+
+export interface AnalyticsRangeParams {
+  from?: string
+  to?: string
+}
+
+// --------------------------------------------------------------- audit (Phase 6)
+
+export interface AuditEntry {
+  id: number
+  actorId: number | null
+  actorEmail: string | null
+  action: string
+  entityType: string
+  entityId: number | null
+  details: string | null
+  ipAddress: string | null
+  createdAt: string
+}
+
+export interface AuditListParams {
+  action?: string
+  actorId?: number
+  entityType?: string
+  entityId?: number
+  from?: string
+  to?: string
+  search?: string
+  sort?: 'asc' | 'desc'
+  page?: number
+  size?: number
+}
+
+// --------------------------------------------------------------- SLA (Phase 6)
+
+export interface SlaPolicy {
+  id: number
+  priority: IncidentPriority
+  resolutionMinutes: number
+  active: boolean
+  updatedAt: string
+}

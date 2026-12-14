@@ -1,5 +1,8 @@
 package com.opssphere.auth;
 
+import com.opssphere.audit.AuditActions;
+import com.opssphere.audit.AuditService;
+import com.opssphere.audit.event.AuditEvent;
 import com.opssphere.auth.dto.AuthResponse;
 import com.opssphere.auth.dto.LoginRequest;
 import com.opssphere.auth.dto.MeResponse;
@@ -33,18 +36,21 @@ public class AuthService {
     private final RefreshTokenService refreshTokenService;
     private final UserRepository userRepository;
     private final LoginRateLimiter rateLimiter;
+    private final AuditService auditService;
 
     public AuthService(
             AuthenticationManager authenticationManager,
             JwtService jwtService,
             RefreshTokenService refreshTokenService,
             UserRepository userRepository,
-            LoginRateLimiter rateLimiter) {
+            LoginRateLimiter rateLimiter,
+            AuditService auditService) {
         this.authenticationManager = authenticationManager;
         this.jwtService = jwtService;
         this.refreshTokenService = refreshTokenService;
         this.userRepository = userRepository;
         this.rateLimiter = rateLimiter;
+        this.auditService = auditService;
     }
 
     @Transactional
@@ -57,6 +63,11 @@ public class AuthService {
                     new UsernamePasswordAuthenticationToken(email, request.password()));
         } catch (AuthenticationException e) {
             rateLimiter.recordFailure(rateKey, Instant.now());
+            // The login transaction rolls back with this exception, so the
+            // failure audit must commit independently or it would be lost.
+            auditService.recordIndependent(new AuditEvent(
+                    null, AuditActions.LOGIN_FAILURE, "USER", null,
+                    "Failed login attempt for " + email, clientIp));
             throw e;
         }
         rateLimiter.recordSuccess(rateKey);
@@ -64,6 +75,9 @@ public class AuthService {
         User user = userRepository.findByEmail(email).orElseThrow();
         user.setLastLoginAt(Instant.now());
         userRepository.save(user);
+        auditService.record(new AuditEvent(
+                user.getId(), AuditActions.LOGIN_SUCCESS, "USER", user.getId(),
+                "Successful login for " + email, clientIp));
         return buildResult(user);
     }
 
@@ -73,8 +87,16 @@ public class AuthService {
         return buildResult(rotation.user());
     }
 
-    public void logout(String presentedToken) {
-        refreshTokenService.revoke(presentedToken);
+    @Transactional
+    public void logout(String presentedToken, String clientIp) {
+        User user = refreshTokenService.revoke(presentedToken);
+        auditService.record(new AuditEvent(
+                user != null ? user.getId() : null,
+                AuditActions.LOGOUT,
+                "USER",
+                user != null ? user.getId() : null,
+                user != null ? "Session revoked for " + user.getEmail() : "Logout without session token",
+                clientIp));
     }
 
     public MeResponse me(Jwt jwt) {
