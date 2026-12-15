@@ -261,6 +261,22 @@ append-only history/audit): **[docs/DATABASE_DESIGN.md](docs/DATABASE_DESIGN.md)
 └── .env.example              # environment template (copy to .env)
 ```
 
+### Documentation map
+
+| Doc | What it answers |
+| --- | --- |
+| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | functional scope, roles, acceptance criteria |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | layers, auth sequence, lifecycle/idempotency/SLA/CI diagrams, ADRs |
+| [docs/DATABASE_DESIGN.md](docs/DATABASE_DESIGN.md) | ER diagram, constraints, indexes, Flyway V1–V11, concurrency locks |
+| [docs/API.md](docs/API.md) | endpoints, examples, error codes, idempotency contract |
+| [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) | OWASP checklist, CVE findings, container hardening |
+| [docs/ENGINEERING_CASE_STUDIES.md](docs/ENGINEERING_CASE_STUDIES.md) | 8 deep dives: problem → solution → code → evidence → trade-offs |
+| [docs/PROJECT_WALKTHROUGH.md](docs/PROJECT_WALKTHROUGH.md) | 30-second pitch, 2-minute recruiter demo, 5-minute technical demo |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Docker/prod/monitoring runbook, troubleshooting (incl. 502 root cause) |
+| [docs/RESUME_POINTS.md](docs/RESUME_POINTS.md) | ATS bullets, skills inventory, interview soundbites (honest claims only) |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | phase-by-phase plan and Definition of Done |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | how to run checks before opening a change |
+
 ## Quick start
 
 ### Option A — Docker (recommended)
@@ -324,6 +340,9 @@ Swagger UI (local dev only): <http://localhost:8080/swagger-ui.html>
 Contract highlights: server-side pagination (`page`/`size`/`sort` envelope),
 structured error body (`code` + `message` + `fieldErrors`), idempotency
 keys on `POST /api/incidents`, correlation ID echo via `X-Request-Id`.
+
+Full endpoint inventory, request/response examples, the complete error-code
+table and idempotency semantics: **[docs/API.md](docs/API.md)**.
 
 ## Testing
 
