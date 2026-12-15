@@ -1,5 +1,6 @@
 package com.opssphere.config;
 
+import com.opssphere.security.ActuatorScrapeTokenFilter;
 import com.opssphere.security.JwtService;
 import com.opssphere.security.SecurityErrorHandlers;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,6 +18,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -60,11 +62,15 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, ActuatorScrapeTokenFilter scrapeTokenFilter)
+            throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // Phase 8: Prometheus scrape token must be evaluated before the
+                // JWT bearer filter (the scrape token is not a JWT).
+                .addFilterBefore(scrapeTokenFilter, BearerTokenAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> {
                     if (apiDocsEnabled) {
                         auth.requestMatchers(

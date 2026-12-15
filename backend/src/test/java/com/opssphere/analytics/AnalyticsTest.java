@@ -245,6 +245,15 @@ class AnalyticsTest {
 
     @Test
     void workloadIsAdminOnlyAndCountsOpenAssignments() throws Exception {
+        // The shared local database already contains demo/smoke assignments —
+        // measure the engineer's baseline first and assert our fixture adds one.
+        String baselineBody = mockMvc.perform(get("/api/analytics/workload")
+                        .header("Authorization", IncidentTestSupport.bearer(adminToken))
+                        .param("from", FROM).param("to", TO))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        int baseline = readEngineerOpenCount(baselineBody);
+
         Instant day = Instant.parse("2026-01-15T09:00:00Z");
         fixture(seed("fx-wl", IncidentStatus.IN_PROGRESS, IncidentPriority.MEDIUM,
                 hardwareCategoryId, employeeId, engineerId, day, null, false));
@@ -253,7 +262,8 @@ class AnalyticsTest {
                         .header("Authorization", IncidentTestSupport.bearer(adminToken))
                         .param("from", FROM).param("to", TO))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.userId == " + engineerId + ")].openCount").value(1));
+                .andExpect(jsonPath("$[?(@.userId == " + engineerId + ")].openCount")
+                        .value(baseline + 1));
 
         mockMvc.perform(get("/api/analytics/workload")
                         .header("Authorization", IncidentTestSupport.bearer(engineerToken)))
@@ -261,6 +271,15 @@ class AnalyticsTest {
         mockMvc.perform(get("/api/analytics/workload")
                         .header("Authorization", IncidentTestSupport.bearer(employeeToken)))
                 .andExpect(status().isForbidden());
+    }
+
+    private int readEngineerOpenCount(String workloadJson) {
+        Object counts = com.jayway.jsonpath.JsonPath.read(workloadJson,
+                "$[?(@.userId == " + engineerId + ")].openCount");
+        if (!(counts instanceof java.util.List<?> rows) || rows.isEmpty()) {
+            return 0;
+        }
+        return ((Number) rows.get(0)).intValue();
     }
 
     @Test

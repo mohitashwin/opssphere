@@ -47,17 +47,20 @@ public class IdempotencyService {
     private final TransactionTemplate transactionTemplate;
     private final MeterRegistry meterRegistry;
     private final Duration ttl;
+    private final Duration processingTimeout;
     private final tools.jackson.databind.ObjectMapper mapper = new tools.jackson.databind.ObjectMapper();
 
     public IdempotencyService(
             IdempotencyKeyRepository repository,
             TransactionTemplate transactionTemplate,
             MeterRegistry meterRegistry,
-            @Value("${opssphere.idempotency.ttl-hours:24}") long ttlHours) {
+            @Value("${opssphere.idempotency.ttl-hours:24}") long ttlHours,
+            @Value("${opssphere.idempotency.processing-timeout-seconds:300}") long processingTimeoutSeconds) {
         this.repository = repository;
         this.transactionTemplate = transactionTemplate;
         this.meterRegistry = meterRegistry;
         this.ttl = Duration.ofHours(ttlHours);
+        this.processingTimeout = Duration.ofSeconds(processingTimeoutSeconds);
     }
 
     /** Outcome of an idempotent execution: HTTP status plus deserialized body. */
@@ -84,6 +87,17 @@ public class IdempotencyService {
         }
 
         IdempotencyKey claimed = claim(userId, operation, normalizedKey, fingerprint);
+        if (claimed == null) {
+            // Phase 8: recover abandoned claims. If the business work already
+            // committed but the replay row never did (crash between the two),
+            // the row stays PROCESSING forever — a retry after the processing
+            // timeout deletes it and claims cleanly instead of returning
+            // 409 for the whole TTL window.
+            if (clearStaleProcessing(userId, operation, normalizedKey)) {
+                meterRegistry.counter("opssphere.idempotency.stale_claims").increment();
+                claimed = claim(userId, operation, normalizedKey, fingerprint);
+            }
+        }
         if (claimed == null) {
             return resolveExisting(userId, operation, normalizedKey, fingerprint, responseType);
         }
@@ -125,6 +139,35 @@ public class IdempotencyService {
             });
         } catch (DataIntegrityViolationException dup) {
             return null;
+        }
+    }
+
+    /**
+     * Deletes a PROCESSING row older than the processing timeout.
+     *
+     * @return {@code true} when an abandoned claim was removed and the
+     *         caller should retry the insert; {@code false} when no stale
+     *         claim exists (fresh in-progress work or a COMPLETED row)
+     */
+    private boolean clearStaleProcessing(long userId, String operation, String key) {
+        IdempotencyKey existing = repository
+                .findByUserIdAndOperationAndIdempotencyKey(userId, operation, key)
+                .orElse(null);
+        if (existing == null || existing.getStatus() != IdempotencyStatus.PROCESSING
+                || !existing.getCreatedAt().isBefore(Instant.now().minus(processingTimeout))) {
+            return false;
+        }
+        try {
+            repository.delete(existing);
+            repository.flush();
+            log.warn("Recovered abandoned idempotency claim operation={} key={} (PROCESSING older than {})",
+                    operation, key, processingTimeout);
+            return true;
+        } catch (RuntimeException ex) {
+            // A concurrent request took it over first — fall through to the
+            // normal in-progress/replay resolution.
+            log.debug("Stale claim already taken over: {}", ex.getMessage());
+            return false;
         }
     }
 
