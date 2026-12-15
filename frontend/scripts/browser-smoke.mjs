@@ -1,14 +1,15 @@
 // OpsSphere Phase 5 browser smoke test.
 // Drives headless Edge over CDP (no extra dependencies — Node 24 ships
-// global fetch + WebSocket). Run while backend :8080 and vite :5173 are up:
-//   node scripts/browser-smoke.mjs
+// global fetch + WebSocket). Run while the stack is up:
+//   node scripts/browser-smoke.mjs                          # vite :5173 + local backend :8080
+//   SMOKE_BASE=http://localhost:8088 node scripts/browser-smoke.mjs  # containerized stack
 
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
-const BASE = 'http://localhost:5173'
+const BASE = process.env.SMOKE_BASE ?? 'http://localhost:5173'
 const SHOTS = '<repo-root>\\docs\\screenshots'
 const PROFILE = join(process.env.TEMP ?? '/tmp', `ops-edge-smoke-${Date.now()}`)
 const PORT = 9333

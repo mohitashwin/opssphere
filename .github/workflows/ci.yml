@@ -1,0 +1,145 @@
+# OpsSphere CI — build, test, container verification, dependency security.
+# No publish/deploy steps: this workflow never pushes images or releases.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (JUnit + Flyway)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: opssphere_app
+          POSTGRES_PASSWORD: opssphere_ci_password
+          POSTGRES_DB: opssphere
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U opssphere_app -d opssphere"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      OPSSPHERE_DB_URL: jdbc:postgresql://localhost:5432/opssphere
+      OPSSPHERE_DB_USERNAME: opssphere_app
+      OPSSPHERE_DB_PASSWORD: opssphere_ci_password
+      # Test-only value for CI (never a production secret).
+      OPSSPHERE_JWT_SECRET: ci-only-jwt-secret-0123456789abcdef0123456789abcdef
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Grant execute bit for mvnw
+        run: chmod +x mvnw
+      - name: Run tests (Flyway migrates the CI database on boot)
+        run: ./mvnw -B -ntp verify
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: backend/target/surefire-reports/
+          if-no-files-found: ignore
+
+  frontend:
+    name: Frontend (lint + vitest + build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        working-directory: frontend
+        run: npm ci
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+      - name: Unit tests
+        working-directory: frontend
+        run: npm test
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+
+  container:
+    name: Container build + smoke boot
+    runs-on: ubuntu-latest
+    env:
+      # Dummy values so `config` can evaluate the production overlay.
+      OPSSPHERE_JWT_SECRET: ci-only-jwt-secret-0123456789abcdef0123456789abcdef
+      OPSSPHERE_DB_PASSWORD: opssphere_ci_password
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose files
+        run: |
+          docker compose config -q
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q
+      - name: Build images
+        run: docker compose build
+      - name: Boot the stack (demo data disabled) and wait for health
+        run: docker compose up -d --wait --wait-timeout 300
+      - name: HTTP smoke through the nginx proxy
+        run: |
+          curl -fsS http://localhost:8088/ | grep -q 'id="root"'
+          curl -fsS -o /dev/null -w '%{http_code}\n' http://localhost:8088/login | grep -q 200
+          curl -fsS -X POST http://localhost:8088/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"admin@opssphere.local","password":"DevPass!2026"}' \
+            | grep -q accessToken
+      - name: Tear down (keeps nothing behind)
+        if: always()
+        run: docker compose down -v
+
+  dependency-check:
+    name: OWASP dependency-check
+    runs-on: ubuntu-latest
+    env:
+      # Optional: set the NVD_API_KEY repository secret to avoid NVD rate limits.
+      NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Cache NVD data (first run downloads ~450k records)
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/owasp/dependency-check-data
+          key: dependency-check-data-${{ runner.os }}-${{ hashFiles('backend/pom.xml') }}
+          restore-keys: |
+            dependency-check-data-${{ runner.os }}-
+      - name: Grant execute bit for mvnw
+        run: chmod +x mvnw
+      - name: Scan dependencies (fails on CVSS >= 10 outside suppressions)
+        working-directory: backend
+        run: >-
+          ./mvnw -B -ntp org.owasp:dependency-check-maven:12.1.8:check
+          -DfailBuildOnCVSS=10
+          -Dformats=JSON,HTML
+          -DsuppressionFile=dependency-check-suppressions.xml
+      - name: Upload scan report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-check-report
+          path: |
+            backend/target/dependency-check-report.html
+            backend/target/dependency-check-report.json
+          if-no-files-found: ignore
