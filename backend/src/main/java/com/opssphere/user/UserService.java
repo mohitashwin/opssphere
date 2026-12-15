@@ -25,20 +25,30 @@ import java.util.stream.Collectors;
 @Service
 public class UserService {
 
+    /**
+     * Advisory lock key serializing last-admin checks (Phase 7): two
+     * concurrent demotions of different admins would otherwise both pass the
+     * count&lt;=1 check and leave zero enabled administrators.
+     */
+    private static final long LAST_ADMIN_LOCK_KEY = 0x0_5053_5048L; // "SPSH"
+
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     public UserService(
             UserRepository userRepository,
             RoleRepository roleRepository,
             PasswordEncoder passwordEncoder,
-            AuditService auditService) {
+            AuditService auditService,
+            org.springframework.jdbc.core.JdbcTemplate jdbcTemplate) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.passwordEncoder = passwordEncoder;
         this.auditService = auditService;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Transactional
@@ -74,9 +84,12 @@ public class UserService {
     public UserResponse setEnabled(long id, UpdateEnabledRequest request, long actorId) {
         User user = find(id);
         boolean enable = request.enabled();
-        if (!enable && user.isEnabled() && user.hasRole("ADMIN") && userRepository.countEnabledAdmins() <= 1) {
-            throw ApiException.conflict("LAST_ADMIN",
-                    "Cannot deactivate the last enabled administrator");
+        if (!enable && user.isEnabled() && user.hasRole("ADMIN")) {
+            lockLastAdminCheck();
+            if (userRepository.countEnabledAdmins() <= 1) {
+                throw ApiException.conflict("LAST_ADMIN",
+                        "Cannot deactivate the last enabled administrator");
+            }
         }
         user.setEnabled(enable);
         User saved = userRepository.save(user);
@@ -95,9 +108,12 @@ public class UserService {
         Set<Role> newRoles = resolveRoles(request.roles());
         boolean removingAdmin = user.hasRole("ADMIN")
                 && newRoles.stream().noneMatch(r -> r.getName().equals("ADMIN"));
-        if (user.isEnabled() && removingAdmin && userRepository.countEnabledAdmins() <= 1) {
-            throw ApiException.conflict("LAST_ADMIN",
-                    "Cannot remove the ADMIN role from the last enabled administrator");
+        if (user.isEnabled() && removingAdmin) {
+            lockLastAdminCheck();
+            if (userRepository.countEnabledAdmins() <= 1) {
+                throw ApiException.conflict("LAST_ADMIN",
+                        "Cannot remove the ADMIN role from the last enabled administrator");
+            }
         }
         user.getRoles().clear();
         user.getRoles().addAll(newRoles);
@@ -112,6 +128,17 @@ public class UserService {
     private User find(long id) {
         return userRepository.findById(id)
                 .orElseThrow(() -> ApiException.notFound("User not found"));
+    }
+
+    /**
+     * Transaction-scoped advisory lock held until commit/rollback; all
+     * last-admin checks run while holding it, so they serialize globally
+     * (single PostgreSQL node — no extra infrastructure).
+     */
+    private void lockLastAdminCheck() {
+        jdbcTemplate.queryForObject(
+                "SELECT 1 FROM (SELECT pg_advisory_xact_lock(?)) locked",
+                Integer.class, LAST_ADMIN_LOCK_KEY);
     }
 
     private Set<Role> resolveRoles(List<String> roleNames) {

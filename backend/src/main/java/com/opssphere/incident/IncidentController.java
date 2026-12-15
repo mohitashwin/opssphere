@@ -2,6 +2,7 @@ package com.opssphere.incident;
 
 import com.opssphere.common.dto.PageResponse;
 import com.opssphere.incident.dto.*;
+import com.opssphere.idempotency.IdempotencyService;
 import com.opssphere.security.JwtService;
 import com.opssphere.security.UserPrincipal;
 import jakarta.validation.Valid;
@@ -24,18 +25,27 @@ public class IncidentController {
 
     private final IncidentService incidentService;
     private final JwtService jwtService;
+    private final IdempotencyService idempotencyService;
 
-    public IncidentController(IncidentService incidentService, JwtService jwtService) {
+    public IncidentController(IncidentService incidentService, JwtService jwtService,
+                              IdempotencyService idempotencyService) {
         this.incidentService = incidentService;
         this.jwtService = jwtService;
+        this.idempotencyService = idempotencyService;
     }
 
     @PostMapping
     public ResponseEntity<IncidentDetail> create(
             @Valid @RequestBody CreateIncidentRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @AuthenticationPrincipal Jwt jwt) {
-        IncidentDetail created = incidentService.create(request, principal(jwt));
-        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+        UserPrincipal principal = principal(jwt);
+        IdempotencyService.Result<IncidentDetail> result = idempotencyService.execute(
+                principal.id(), "INCIDENT_CREATE", idempotencyKey,
+                idempotencyService.fingerprint(request),
+                () -> incidentService.create(request, principal),
+                HttpStatus.CREATED.value(), IncidentDetail.class);
+        return ResponseEntity.status(result.status()).body(result.body());
     }
 
     @GetMapping

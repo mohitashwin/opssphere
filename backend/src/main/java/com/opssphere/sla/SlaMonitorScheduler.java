@@ -42,27 +42,40 @@ public class SlaMonitorScheduler {
     private final AuditService auditService;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
+    private final io.micrometer.core.instrument.MeterRegistry meterRegistry;
 
     public SlaMonitorScheduler(
             IncidentRepository incidentRepository,
             SlaBreachRepository slaBreachRepository,
             AuditService auditService,
             TransactionTemplate transactionTemplate,
-            Clock clock) {
+            Clock clock,
+            io.micrometer.core.instrument.MeterRegistry meterRegistry) {
         this.incidentRepository = incidentRepository;
         this.slaBreachRepository = slaBreachRepository;
         this.auditService = auditService;
         this.transactionTemplate = transactionTemplate;
         this.clock = clock;
+        this.meterRegistry = meterRegistry;
     }
 
     @Scheduled(
             fixedDelayString = "${opssphere.sla.monitor-interval-ms:60000}",
             initialDelayString = "${opssphere.sla.monitor-initial-delay-ms:5000}")
     public void monitor() {
-        int recorded = monitorOnce();
-        if (recorded > 0) {
-            log.info("SLA monitor recorded {} new breach(es)", recorded);
+        long start = System.nanoTime();
+        try {
+            int recorded = monitorOnce();
+            if (recorded > 0) {
+                log.info("SLA monitor recorded {} new breach(es)", recorded);
+            }
+            meterRegistry.counter("opssphere.sla.monitor.runs").increment();
+        } catch (RuntimeException ex) {
+            meterRegistry.counter("opssphere.sla.monitor.failures").increment();
+            throw ex;
+        } finally {
+            meterRegistry.timer("opssphere.sla.monitor").record(System.nanoTime() - start,
+                    java.util.concurrent.TimeUnit.NANOSECONDS);
         }
     }
 
@@ -94,10 +107,15 @@ public class SlaMonitorScheduler {
                 });
                 if (inserted != null) {
                     recorded += inserted;
+                    if (inserted > 0) {
+                        meterRegistry.counter("opssphere.sla.breaches",
+                                "kind", SlaBreachKind.OVERDUE_ACTIVE.name()).increment(inserted);
+                    }
                 }
             } catch (RuntimeException e) {
                 // Per-incident isolation: log, continue, retry next sweep.
                 log.error("SLA breach recording failed for {}", incident.getTicketNumber(), e);
+                meterRegistry.counter("opssphere.sla.monitor.incident_errors").increment();
             }
         }
         return recorded;

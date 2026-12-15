@@ -116,6 +116,7 @@ public class DemoDataRunner implements ApplicationRunner {
     private final SlaBreachRepository slaBreachRepository;
     private final AuditService auditService;
     private final TransactionTemplate transactionTemplate;
+    private final String environment;
 
     public DemoDataRunner(
             IncidentRepository incidentRepository,
@@ -126,7 +127,8 @@ public class DemoDataRunner implements ApplicationRunner {
             IncidentHistoryRepository historyRepository,
             SlaBreachRepository slaBreachRepository,
             AuditService auditService,
-            TransactionTemplate transactionTemplate) {
+            TransactionTemplate transactionTemplate,
+            @org.springframework.beans.factory.annotation.Value("${opssphere.env:development}") String environment) {
         this.incidentRepository = incidentRepository;
         this.categoryRepository = categoryRepository;
         this.slaPolicyRepository = slaPolicyRepository;
@@ -136,10 +138,16 @@ public class DemoDataRunner implements ApplicationRunner {
         this.slaBreachRepository = slaBreachRepository;
         this.auditService = auditService;
         this.transactionTemplate = transactionTemplate;
+        this.environment = environment;
     }
 
     @Override
     public void run(ApplicationArguments args) {
+        if ("production".equalsIgnoreCase(environment)) {
+            log.warn("Demo dataset disabled: opssphere.env=production overrides "
+                    + "opssphere.demo-data.enabled (Phase 7 production guard)");
+            return;
+        }
         Integer created = transactionTemplate.execute(status -> {
             int inserted = 0;
             for (Fixture fixture : FIXTURES) {

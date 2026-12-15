@@ -37,6 +37,7 @@ public class AuthService {
     private final UserRepository userRepository;
     private final LoginRateLimiter rateLimiter;
     private final AuditService auditService;
+    private final io.micrometer.core.instrument.MeterRegistry meterRegistry;
 
     public AuthService(
             AuthenticationManager authenticationManager,
@@ -44,25 +45,34 @@ public class AuthService {
             RefreshTokenService refreshTokenService,
             UserRepository userRepository,
             LoginRateLimiter rateLimiter,
-            AuditService auditService) {
+            AuditService auditService,
+            io.micrometer.core.instrument.MeterRegistry meterRegistry) {
         this.authenticationManager = authenticationManager;
         this.jwtService = jwtService;
         this.refreshTokenService = refreshTokenService;
         this.userRepository = userRepository;
         this.rateLimiter = rateLimiter;
         this.auditService = auditService;
+        this.meterRegistry = meterRegistry;
     }
 
     @Transactional
     public AuthResult login(LoginRequest request, String clientIp) {
         String email = request.email().trim().toLowerCase();
         String rateKey = email + "|" + clientIp;
-        rateLimiter.check(rateKey, Instant.now());
+        try {
+            rateLimiter.check(rateKey, Instant.now());
+        } catch (ApiException e) {
+            meterRegistry.counter("opssphere.auth.login.failures", "reason", "rate_limited").increment();
+            throw e;
+        }
         try {
             authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(email, request.password()));
         } catch (AuthenticationException e) {
             rateLimiter.recordFailure(rateKey, Instant.now());
+            meterRegistry.counter("opssphere.auth.login.failures",
+                    "reason", e.getClass().getSimpleName()).increment();
             // The login transaction rolls back with this exception, so the
             // failure audit must commit independently or it would be lost.
             auditService.recordIndependent(new AuditEvent(

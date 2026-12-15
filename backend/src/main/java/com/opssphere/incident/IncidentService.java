@@ -58,6 +58,7 @@ public class IncidentService {
     private final Duration reopenWindow;
     private final AuditService auditService;
     private final SlaBreachRepository slaBreachRepository;
+    private final io.micrometer.core.instrument.MeterRegistry meterRegistry;
 
     public IncidentService(
             IncidentRepository incidentRepository,
@@ -72,6 +73,7 @@ public class IncidentService {
             Clock clock,
             AuditService auditService,
             SlaBreachRepository slaBreachRepository,
+            io.micrometer.core.instrument.MeterRegistry meterRegistry,
             @org.springframework.beans.factory.annotation.Value(
                     "${opssphere.incident.reopen-window-hours:72}") long reopenWindowHours) {
         this.incidentRepository = incidentRepository;
@@ -86,6 +88,7 @@ public class IncidentService {
         this.clock = clock;
         this.auditService = auditService;
         this.slaBreachRepository = slaBreachRepository;
+        this.meterRegistry = meterRegistry;
         this.reopenWindow = Duration.ofHours(reopenWindowHours);
     }
 
@@ -108,7 +111,7 @@ public class IncidentService {
 
         for (int attempt = 0; attempt < TICKET_GENERATION_ATTEMPTS; attempt++) {
             try {
-                return transactionTemplate.execute(status -> {
+                IncidentDetail created = transactionTemplate.execute(status -> {
                     Instant now = clock.instant();
                     Instant slaDeadline = now.plus(Duration.ofMinutes(slaPolicy.getResolutionMinutes()));
                     String ticket = ticketNumberGenerator.next();
@@ -131,6 +134,10 @@ public class IncidentService {
                                     + request.title().trim(), null));
                     return detail(incident, principal);
                 });
+                // Counted only after the transaction committed (Phase 7 metrics).
+                meterRegistry.counter("opssphere.incident.created",
+                        "priority", request.priority().name()).increment();
+                return created;
             } catch (DataIntegrityViolationException e) {
                 // unique-constraint race on ticket_number — retry with a fresh count
             }
@@ -387,6 +394,8 @@ public class IncidentService {
                                 "SLA breached (resolved late) on " + incident.getTicketNumber()
                                         + " cycle " + incident.getSlaCycle()
                                         + "; deadline was " + incident.getSlaDeadline()));
+                        meterRegistry.counter("opssphere.sla.breaches",
+                                "kind", SlaBreachKind.RESOLVED_LATE.name()).increment();
                     }
                 }
             }
@@ -436,6 +445,9 @@ public class IncidentService {
                 principal.id(), AuditActions.INCIDENT_STATUS_CHANGED, "INCIDENT", saved.getId(),
                 saved.getTicketNumber() + ": " + from + " -> " + to
                         + (details != null ? " (" + details + ")" : ""), null));
+        if (to == IncidentStatus.RESOLVED) {
+            meterRegistry.counter("opssphere.incident.resolved").increment();
+        }
         return detail(saved, principal);
     }
 

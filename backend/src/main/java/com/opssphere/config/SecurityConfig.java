@@ -72,10 +72,20 @@ public class SecurityConfig {
                     }
                     auth
                             .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                            // Phase 7: metrics/prometheus and all other actuator
+                            // endpoints are ADMIN-only (health stays public for
+                            // Docker healthchecks).
+                            .requestMatchers("/actuator/**").hasRole("ADMIN")
                             .requestMatchers("/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
                             .requestMatchers("/api/admin/**").hasRole("ADMIN")
                             .anyRequest().authenticated();
                 })
+                .headers(headers -> headers
+                        .contentSecurityPolicy(csp -> csp.policyDirectives(
+                                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                        + "img-src 'self' data:; font-src 'self'; connect-src 'self'; "
+                                        + "object-src 'none'; base-uri 'self'; form-action 'self'; "
+                                        + "frame-ancestors 'none'")))
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt
                                 .decoder(jwtDecoder())
@@ -125,7 +135,7 @@ public class SecurityConfig {
         configuration.setAllowedOrigins(List.of(allowedOrigins));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE,
-                "X-Requested-With"));
+                "X-Requested-With", "Idempotency-Key", "X-Request-Id"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

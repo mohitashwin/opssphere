@@ -16,9 +16,6 @@ public interface IncidentRepository extends JpaRepository<Incident, Long>, Incid
 
     boolean existsByTicketNumber(String ticketNumber);
 
-    @Query("select count(i) from Incident i where i.ticketNumber like concat(:prefix, '%')")
-    long countByTicketPrefix(@Param("prefix") String prefix);
-
     @EntityGraph(attributePaths = {"category", "reporter", "assignee", "slaPolicy"})
     Optional<Incident> findWithDetailsById(Long id);
 
