@@ -215,6 +215,7 @@ an explicit removal condition.
 | `backend` unhealthy at first boot | Flyway + seed taking longer than the healthcheck start period | wait — `start_period=90s`; check `docker compose logs backend` |
 | UI loads, login returns **403 "Invalid CORS request"** | browser `Origin` missing from `OPSSPHERE_CORS_ORIGINS` | add the origin to `.env`, `docker compose up -d` (recreates backend) |
 | `frontend` unhealthy but UI works | healthcheck hit `::1` while nginx listens IPv4 | fixed in the Dockerfile (`127.0.0.1`); rebuild |
+| Login/API returns **502** after a `backend` recreation while all containers are up | nginx cached the backend's old container IP (root cause: a literal `proxy_pass http://backend:8080` is resolved once at nginx startup) | fixed in `frontend/nginx.conf` (`resolver 127.0.0.11 valid=5s` + variable `proxy_pass` re-resolves per request); rebuild the frontend. Up to `valid` (5 s) of stale-IP 502s can remain right after an IP change — clients should retry |
 | `port is already allocated` | leftover stack or another process on 8088 | `docker compose down`, then check `Get-NetTCPConnection -LocalPort 8088` |
 | Migration failure on boot | volume has an older schema than the code | restore a backup (§5); do **not** delete the volume as a routine step |
 | Prometheus target down | token file missing/rotated | recreate `deploy/prometheus/scrape_token` and restart the monitoring overlay |

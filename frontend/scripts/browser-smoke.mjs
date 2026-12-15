@@ -308,6 +308,13 @@ async function main() {
     () => assert('T3 start work via UI', started === true),
     () => assert('T3 start work via UI', false, 'button never transitioned'),
   )
+  // The workflow buttons refetch after the transition; "Start work gone" can
+  // be true before "Resolve" has rendered — wait for it before clicking.
+  await waitFor(
+    `[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Resolve')`,
+    'Resolve button visible',
+    8000,
+  )
   await evaluate(`(() => {
     const btn = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Resolve')
     if (!btn) return false
