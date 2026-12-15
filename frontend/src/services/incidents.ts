@@ -33,13 +33,20 @@ export function getIncident(ticketNumber: string): Promise<IncidentDetail> {
   return apiFetch(`/api/incidents/${encodeURIComponent(ticketNumber)}`)
 }
 
-export function createIncident(body: {
-  title: string
-  description: string
-  priority: string
-  categoryId: number
-}): Promise<IncidentDetail> {
-  return apiFetch('/api/incidents', { method: 'POST', body: JSON.stringify(body) })
+export function createIncident(
+  body: {
+    title: string
+    description: string
+    priority: string
+    categoryId: number
+  },
+  idempotencyKey?: string,
+): Promise<IncidentDetail> {
+  return apiFetch('/api/incidents', {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+  })
 }
 
 export function updateIncident(

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import App, { queryClient } from '../App'
+import App from '../App'
+import { queryClient } from '../lib/queryClient'
 import { tokenStore } from '../services/api'
 import { authRoutes, installFetch, requestsFor } from '../test/mockApi'
 import type { MockRoutes } from '../test/mockApi'

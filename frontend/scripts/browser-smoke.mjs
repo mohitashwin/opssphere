@@ -151,7 +151,11 @@ async function main() {
     if (msg.id && pending.has(msg.id)) {
       const { resolve, reject } = pending.get(msg.id)
       pending.delete(msg.id)
-      msg.error ? reject(new Error(JSON.stringify(msg.error))) : resolve(msg.result)
+      if (msg.error) {
+        reject(new Error(JSON.stringify(msg.error)))
+      } else {
+        resolve(msg.result)
+      }
     }
   }
 
@@ -180,8 +184,6 @@ async function main() {
     `location.pathname === '/' && document.body.innerText.includes('Welcome back')`,
     'admin dashboard',
   )
-  await sleep(600)
-  await shot('02-dashboard-admin')
   assert('admin login lands on dashboard', true)
 
   // 3b. Phase 6: analytics dashboard
@@ -200,6 +202,20 @@ async function main() {
   const hasWorkload = await evaluate(`document.body.innerText.includes('Engineer workload')`)
   assert('engineer workload card shown for admin', hasWorkload === true)
 
+  // KPI tiles show skeletons until the summary resolves — screenshot only
+  // after real numbers land so the capture shows populated analytics.
+  const kpisLoaded = await waitFor(
+    `document.querySelectorAll('.animate-pulse').length === 0`,
+    'dashboard KPI data loaded',
+    8000,
+  ).then(
+    () => true,
+    () => false,
+  )
+  assert('dashboard KPI tiles loaded (no skeletons)', kpisLoaded)
+  await sleep(400)
+  await shot('02-dashboard-admin')
+
   // 4. Role-aware nav: admin sees Users
   const adminSeesUsers = await evaluate(`Boolean(document.querySelector('a[href="/admin/users"]'))`)
   assert('admin sees Users nav item', adminSeesUsers === true)
@@ -207,6 +223,9 @@ async function main() {
   // 5. Create an incident through the UI
   await navigate('/incidents/new')
   await waitFor(`document.body.innerText.includes('Report an incident')`, 'create page')
+  // The create form is a lazy chunk and may show a spinner while categories
+  // load — wait for the actual inputs before filling them.
+  await waitFor(`document.querySelector('input[name="title"]')`, 'create form inputs', 8000)
   await evaluate(SET_VAL('input[name="title"]', 'Conference room display flickering'))
   await evaluate(
     SET_VAL(
@@ -427,6 +446,12 @@ async function main() {
     `Boolean(document.querySelector('a[href="/admin/audit"]'))`,
   )
   assert('employee does NOT see Audit log nav item', employeeSeesAudit === false)
+  await waitFor(
+    `document.querySelectorAll('.animate-pulse').length === 0`,
+    'employee dashboard data loaded',
+    8000,
+  ).catch(() => {})
+  await sleep(300)
   await shot('10-dashboard-employee')
 
   // 13. Employee creates own incident and sees only their scope

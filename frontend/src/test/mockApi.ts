@@ -3,8 +3,9 @@
 import { vi } from 'vitest'
 
 export interface MockRoute {
-  status?: number
-  body?: unknown
+  /** Fixed value or a function for sequenced responses (e.g. fail-then-succeed). */
+  status?: number | (() => number)
+  body?: unknown | (() => unknown)
 }
 
 export type MockRoutes = Record<string, MockRoute>
@@ -26,8 +27,10 @@ export function installFetch(routes: MockRoutes) {
         headers: { 'Content-Type': 'application/json' },
       })
     }
-    return new Response(JSON.stringify(route.body ?? {}), {
-      status: route.status ?? 200,
+    const status = typeof route.status === 'function' ? route.status() : (route.status ?? 200)
+    const body = typeof route.body === 'function' ? route.body() : (route.body ?? {})
+    return new Response(JSON.stringify(body), {
+      status,
       headers: { 'Content-Type': 'application/json' },
     })
   })

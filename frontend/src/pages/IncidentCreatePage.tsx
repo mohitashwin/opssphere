@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { IncidentForm, type IncidentFormValues } from '../components/incidents/IncidentForm'
+import { IncidentForm } from '../components/incidents/IncidentForm'
+import type { IncidentFormValues } from '../components/incidents/incidentFormValues'
 import { Card, CardBody, CardHeader } from '../components/ui/Card'
 import { useToast } from '../hooks/useToast'
 import { ApiError } from '../services/api'
@@ -13,17 +14,25 @@ export function IncidentCreatePage() {
   const { toast } = useToast()
   const [submitting, setSubmitting] = useState(false)
   const [serverError, setServerError] = useState<ApiError | null>(null)
+  // One key per distinct payload: a retry of the same submission replays on
+  // the server; editing the form starts a new logical operation.
+  const idemRef = useRef<{ payload: string; key: string } | null>(null)
 
   const onSubmit = async (values: IncidentFormValues) => {
     setSubmitting(true)
     setServerError(null)
+    const payload = {
+      title: values.title,
+      description: values.description,
+      priority: values.priority as string,
+      categoryId: Number(values.categoryId),
+    }
+    const serialized = JSON.stringify(payload)
+    if (!idemRef.current || idemRef.current.payload !== serialized) {
+      idemRef.current = { payload: serialized, key: crypto.randomUUID() }
+    }
     try {
-      const created = await createIncident({
-        title: values.title,
-        description: values.description,
-        priority: values.priority as string,
-        categoryId: Number(values.categoryId),
-      })
+      const created = await createIncident(payload, idemRef.current.key)
       toast('success', `Incident ${created.ticketNumber} created`)
       await queryClient.invalidateQueries({ queryKey: ['incidents'] })
       navigate(`/incidents/${created.ticketNumber}`, { replace: true })

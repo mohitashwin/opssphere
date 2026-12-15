@@ -1,30 +1,33 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AuthProvider } from './hooks/useAuth'
-import { ThemeProvider } from './hooks/useTheme'
-import { ToastProvider } from './hooks/useToast'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { queryClient } from './lib/queryClient'
+import { AuthProvider } from './hooks/AuthProvider'
+import { ThemeProvider } from './hooks/ThemeProvider'
+import { ToastProvider } from './hooks/ToastProvider'
 import { AppShell } from './components/layout/AppShell'
 import { RedirectIfAuthed, RequireAuth, RequireRole } from './routes/guards'
-import { LoginPage } from './pages/LoginPage'
-import { DashboardPage } from './pages/DashboardPage'
-import { IncidentsPage } from './pages/IncidentsPage'
-import { IncidentCreatePage } from './pages/IncidentCreatePage'
-import { IncidentDetailPage } from './pages/IncidentDetailPage'
-import { IncidentEditPage } from './pages/IncidentEditPage'
-import { AdminUsersPage } from './pages/AdminUsersPage'
-import { AdminAuditPage } from './pages/AdminAuditPage'
-import { AdminSlaPage } from './pages/AdminSlaPage'
+import { Spinner } from './components/ui/States'
 
-export const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: false,
-      refetchOnWindowFocus: false,
-      staleTime: 15_000,
-    },
-    mutations: { retry: false },
-  },
-})
+// Route-level code splitting (Phase 7): keeps Recharts and the rest of the
+// page graph out of the initial bundle. Guards/providers stay eager.
+const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })))
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })))
+const IncidentsPage = lazy(() => import('./pages/IncidentsPage').then((m) => ({ default: m.IncidentsPage })))
+const IncidentCreatePage = lazy(() => import('./pages/IncidentCreatePage').then((m) => ({ default: m.IncidentCreatePage })))
+const IncidentDetailPage = lazy(() => import('./pages/IncidentDetailPage').then((m) => ({ default: m.IncidentDetailPage })))
+const IncidentEditPage = lazy(() => import('./pages/IncidentEditPage').then((m) => ({ default: m.IncidentEditPage })))
+const AdminUsersPage = lazy(() => import('./pages/AdminUsersPage').then((m) => ({ default: m.AdminUsersPage })))
+const AdminAuditPage = lazy(() => import('./pages/AdminAuditPage').then((m) => ({ default: m.AdminAuditPage })))
+const AdminSlaPage = lazy(() => import('./pages/AdminSlaPage').then((m) => ({ default: m.AdminSlaPage })))
+
+function RouteFallback() {
+  return (
+    <div className="flex min-h-[50vh] items-center justify-center px-4">
+      <Spinner label="Loading page" />
+    </div>
+  )
+}
 
 function NotFoundPage() {
   return (
@@ -53,54 +56,56 @@ export function App() {
         <ToastProvider>
           <BrowserRouter>
             <AuthProvider>
-              <Routes>
-                <Route
-                  path="/login"
-                  element={
-                    <RedirectIfAuthed>
-                      <LoginPage />
-                    </RedirectIfAuthed>
-                  }
-                />
-                <Route
-                  element={
-                    <RequireAuth>
-                      <AppShell />
-                    </RequireAuth>
-                  }
-                >
-                  <Route index element={<DashboardPage />} />
-                  <Route path="incidents" element={<IncidentsPage />} />
-                  <Route path="incidents/new" element={<IncidentCreatePage />} />
-                  <Route path="incidents/:ticket" element={<IncidentDetailPage />} />
-                  <Route path="incidents/:ticket/edit" element={<IncidentEditPage />} />
+              <Suspense fallback={<RouteFallback />}>
+                <Routes>
                   <Route
-                    path="admin/users"
+                    path="/login"
                     element={
-                      <RequireRole roles={['ADMIN']}>
-                        <AdminUsersPage />
-                      </RequireRole>
+                      <RedirectIfAuthed>
+                        <LoginPage />
+                      </RedirectIfAuthed>
                     }
                   />
                   <Route
-                    path="admin/audit"
                     element={
-                      <RequireRole roles={['ADMIN']}>
-                        <AdminAuditPage />
-                      </RequireRole>
+                      <RequireAuth>
+                        <AppShell />
+                      </RequireAuth>
                     }
-                  />
-                  <Route
-                    path="admin/sla"
-                    element={
-                      <RequireRole roles={['ADMIN']}>
-                        <AdminSlaPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route path="*" element={<NotFoundPage />} />
-                </Route>
-              </Routes>
+                  >
+                    <Route index element={<DashboardPage />} />
+                    <Route path="incidents" element={<IncidentsPage />} />
+                    <Route path="incidents/new" element={<IncidentCreatePage />} />
+                    <Route path="incidents/:ticket" element={<IncidentDetailPage />} />
+                    <Route path="incidents/:ticket/edit" element={<IncidentEditPage />} />
+                    <Route
+                      path="admin/users"
+                      element={
+                        <RequireRole roles={['ADMIN']}>
+                          <AdminUsersPage />
+                        </RequireRole>
+                      }
+                    />
+                    <Route
+                      path="admin/audit"
+                      element={
+                        <RequireRole roles={['ADMIN']}>
+                          <AdminAuditPage />
+                        </RequireRole>
+                      }
+                    />
+                    <Route
+                      path="admin/sla"
+                      element={
+                        <RequireRole roles={['ADMIN']}>
+                          <AdminSlaPage />
+                        </RequireRole>
+                      }
+                    />
+                    <Route path="*" element={<NotFoundPage />} />
+                  </Route>
+                </Routes>
+              </Suspense>
             </AuthProvider>
           </BrowserRouter>
         </ToastProvider>

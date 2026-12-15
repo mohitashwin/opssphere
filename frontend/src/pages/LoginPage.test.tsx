@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
-import { AuthProvider } from '../hooks/useAuth'
+import { AuthProvider } from '../hooks/AuthProvider'
 import { renderWithProviders } from '../test/renderWithProviders'
 import { authRoutes, installFetch, requestsFor } from '../test/mockApi'
 import { LoginPage } from './LoginPage'

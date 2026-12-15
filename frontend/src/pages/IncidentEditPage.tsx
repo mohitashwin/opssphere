@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { IncidentForm, EMPTY_INCIDENT_FORM, type IncidentFormValues } from '../components/incidents/IncidentForm'
+import { IncidentForm } from '../components/incidents/IncidentForm'
+import type { IncidentFormValues } from '../components/incidents/incidentFormValues'
 import { Card, CardBody, CardHeader } from '../components/ui/Card'
 import { ErrorState, Spinner } from '../components/ui/States'
 import { useToast } from '../hooks/useToast'
 import { ApiError } from '../services/api'
 import { getIncident, updateIncident } from '../services/incidents'
-import type { IncidentDetail } from '../types/api'
 
 export function IncidentEditPage() {
   const { ticket = '' } = useParams()
@@ -16,24 +16,22 @@ export function IncidentEditPage() {
   const { toast } = useToast()
   const [submitting, setSubmitting] = useState(false)
   const [serverError, setServerError] = useState<ApiError | null>(null)
-  const [initial, setInitial] = useState<typeof EMPTY_INCIDENT_FORM | null>(null)
 
   const incident = useQuery({
     queryKey: ['incident', ticket],
     queryFn: () => getIncident(ticket),
   })
 
-  useEffect(() => {
-    const data: IncidentDetail | undefined = incident.data
-    if (data) {
-      setInitial({
-        title: data.title,
-        description: data.description,
-        priority: data.priority,
-        categoryId: String(data.categoryId),
-      })
-    }
-  }, [incident.data])
+  // Derived from the loaded incident (Phase 7: no setState-in-effect). The
+  // form remounts on version change via its key, so a refetch re-seeds it.
+  const initial = incident.data
+    ? {
+        title: incident.data.title,
+        description: incident.data.description,
+        priority: incident.data.priority,
+        categoryId: String(incident.data.categoryId),
+      }
+    : null
 
   const onSubmit = async (values: IncidentFormValues) => {
     const current = incident.data

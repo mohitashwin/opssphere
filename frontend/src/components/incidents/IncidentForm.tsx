@@ -4,23 +4,10 @@ import { listCategories } from '../../services/incidents'
 import type { IncidentPriority } from '../../types/api'
 import { INCIDENT_PRIORITIES } from '../../types/api'
 import { ApiError } from '../../services/api'
+import { EMPTY_INCIDENT_FORM, type IncidentFormValues } from './incidentFormValues'
 import { Button } from '../ui/Button'
 import { Input, Select, Textarea } from '../ui/Form'
 import { ErrorState, Spinner } from '../ui/States'
-
-export interface IncidentFormValues {
-  title: string
-  description: string
-  priority: IncidentPriority | ''
-  categoryId: string
-}
-
-export const EMPTY_INCIDENT_FORM: IncidentFormValues = {
-  title: '',
-  description: '',
-  priority: '',
-  categoryId: '',
-}
 
 interface ValidationErrors {
   title?: string

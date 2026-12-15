@@ -1,26 +1,12 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { CheckCircle2, Info, X, XCircle } from 'lucide-react'
-
-export type ToastType = 'success' | 'error' | 'info'
+import { ToastContext, type ToastType } from './useToast'
 
 interface ToastItem {
   id: number
   type: ToastType
   message: string
 }
-
-interface ToastContextValue {
-  toast: (type: ToastType, message: string) => void
-}
-
-const ToastContext = createContext<ToastContextValue | null>(null)
 
 const ICONS: Record<ToastType, typeof Info> = {
   success: CheckCircle2,
@@ -83,10 +69,4 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       </div>
     </ToastContext.Provider>
   )
-}
-
-export function useToast(): ToastContextValue {
-  const ctx = useContext(ToastContext)
-  if (!ctx) throw new Error('useToast must be used within ToastProvider')
-  return ctx
 }

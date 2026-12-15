@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
-import App, { queryClient } from '../App'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import App from '../App'
+import { queryClient } from '../lib/queryClient'
 import { tokenStore } from '../services/api'
 import { authRoutes, installFetch, requestsFor } from '../test/mockApi'
 import type { MockRoutes } from '../test/mockApi'
@@ -131,4 +132,50 @@ describe('IncidentCreatePage', () => {
 
     expect(await screen.findByText('must be at most 200 characters')).toBeInTheDocument()
   })
+
+  it('sends an Idempotency-Key that is stable per payload and changes on edits', async () => {
+    let attempt = 0
+    const fn = renderCreate({
+      'POST /api/incidents': {
+        status: () => {
+          attempt++
+          return attempt < 4 ? 500 : 201
+        },
+        body: () =>
+          attempt < 4
+            ? { code: 'INTERNAL_ERROR', message: 'temporary failure' }
+            : CREATED,
+      },
+    })
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /report an incident/i })
+    await screen.findByLabelText(/title/i)
+    fillValidForm()
+
+    const submit = () => fireEvent.click(screen.getByRole('button', { name: /create incident/i }))
+    const keyOf = (i: number) => {
+      const call = requestsFor(fn, 'POST /api/incidents')[i]
+      return String(new Headers(call[1]?.headers).get('Idempotency-Key'))
+    }
+
+    submit() // attempt 1: fails (toast + inline server error both show the message)
+    expect((await screen.findAllByText(/temporary failure/i)).length).toBeGreaterThan(0)
+
+    submit() // attempt 2: same payload, same key
+    await waitFor(() => expect(requestsFor(fn, 'POST /api/incidents')).toHaveLength(2))
+
+    fireEvent.change(screen.getByLabelText(/title/i), { target: { value: 'Laptop will not boot (edited)' } })
+    submit() // attempt 3: payload changed, new key
+    await waitFor(() => expect(requestsFor(fn, 'POST /api/incidents')).toHaveLength(3))
+
+    submit() // attempt 4: edited payload retried, stable key again
+    await screen.findByText(/Incident INC-20261213-0007 created/)
+
+    const keys = [keyOf(0), keyOf(1), keyOf(2), keyOf(3)]
+    expect(keys[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+    expect(keys[1]).toBe(keys[0])
+    expect(keys[2]).not.toBe(keys[0])
+    expect(keys[3]).toBe(keys[2])
+  }, 15_000)
 })

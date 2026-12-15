@@ -1,26 +1,8 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react'
-import { ApiError, refreshSession, SESSION_EXPIRED_EVENT } from '../services/api'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { refreshSessionWithStatus, SESSION_EXPIRED_EVENT } from '../services/api'
 import { fetchMe, loginRequest, logoutRequest } from '../services/auth'
 import type { MeResponse } from '../types/api'
-
-type AuthStatus = 'loading' | 'authed' | 'anon'
-
-interface AuthContextValue {
-  user: MeResponse | null
-  status: AuthStatus
-  login: (email: string, password: string) => Promise<void>
-  logout: () => Promise<void>
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null)
+import { AuthContext, type AuthContextValue, type AuthStatus } from './useAuth'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<MeResponse | null>(null)
@@ -28,13 +10,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Session restoration: the refresh cookie (HttpOnly) mints a fresh access
   // token on boot; without one we simply end up anonymous.
+  //
+  // Phase 7: transient network/server failures during refresh are retried
+  // once after a short delay instead of dropping straight to the login
+  // screen; only a definitive rejection (no token) leaves the user anon.
   useEffect(() => {
     let cancelled = false
-    void (async () => {
-      const token = await refreshSession()
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
+
+    const restore = async (isRetry: boolean) => {
+      const { token, networkError } = await refreshSessionWithStatus()
       if (cancelled) return
       if (!token) {
-        setStatus('anon')
+        if (networkError && !isRetry) {
+          retryTimer = setTimeout(() => void restore(true), 1_500)
+        } else {
+          setStatus('anon')
+        }
         return
       }
       try {
@@ -45,9 +37,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch {
         if (!cancelled) setStatus('anon')
       }
-    })()
+    }
+
+    void restore(false)
     return () => {
       cancelled = true
+      if (retryTimer) clearTimeout(retryTimer)
     }
   }, [])
 
@@ -81,26 +76,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
-}
-
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext)
-  if (!ctx) throw new Error('useAuth must be used within AuthProvider')
-  return ctx
-}
-
-export function hasRole(user: MeResponse | null, ...roles: string[]): boolean {
-  if (!user) return false
-  return roles.some((r) => user.roles.includes(r))
-}
-
-export function primaryRole(user: MeResponse | null): string {
-  if (!user || user.roles.length === 0) return 'EMPLOYEE'
-  if (user.roles.includes('ADMIN')) return 'ADMIN'
-  if (user.roles.includes('ENGINEER')) return 'ENGINEER'
-  return 'EMPLOYEE'
-}
-
-export function isApiError(e: unknown): e is ApiError {
-  return e instanceof ApiError
 }

@@ -122,7 +122,9 @@ export function IncidentsPage() {
   )
 
   const data = incidents.data
-  const now = Date.now()
+  // Timestamp of the loaded payload: stable across re-renders (Phase 7 —
+  // no impure Date.now during render) and matches the data's freshness.
+  const now = incidents.dataUpdatedAt
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
