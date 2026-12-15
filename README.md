@@ -327,6 +327,12 @@ keys on `POST /api/incidents`, correlation ID echo via `X-Request-Id`.
 
 ## Testing
 
+> **Prerequisite:** backend tests read the repo-root `.env`
+> (`spring.config.import=optional:file:../.env`) for the database password
+> and JWT secret — complete Option B step 2 first, or export
+> `OPSSPHERE_DB_*` / `OPSSPHERE_JWT_SECRET` the way CI does. The Docker
+> path (Option A) needs no `.env` (compose supplies dev defaults).
+
 ```powershell
 # Backend — unit + slice + MockMvc (166 tests)
 cd backend; .\mvnw.cmd test
