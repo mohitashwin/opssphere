@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T10:01:08.054Z",
+  "generatedAt": "2026-12-15T13:37:58.373Z",
   "results": [
     {
       "name": "login page renders",
@@ -44,7 +44,7 @@
     {
       "name": "incident created via UI",
       "ok": true,
-      "detail": "INC-20261215-0006"
+      "detail": "INC-20261215-0007"
     },
     {
       "name": "T1 assignment via dialog works",

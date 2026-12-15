@@ -7,10 +7,18 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
+// Screenshots land in <repo>/docs/screenshots regardless of machine/clone path.
+const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url))
+const EDGE =
+  process.env.SMOKE_EDGE ??
+  join(
+    process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)',
+    'Microsoft\\Edge\\Application\\msedge.exe',
+  )
 const BASE = process.env.SMOKE_BASE ?? 'http://localhost:5173'
-const SHOTS = '<repo-root>\\docs\\screenshots'
+const SHOTS = process.env.SMOKE_SHOTS ?? join(REPO_ROOT, 'docs', 'screenshots')
 const PROFILE = join(process.env.TEMP ?? '/tmp', `ops-edge-smoke-${Date.now()}`)
 const PORT = 9333
 
@@ -22,6 +30,29 @@ function assert(name, ok, detail = '') {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 mkdirSync(SHOTS, { recursive: true })
+
+// A previous run killed without cleanup can leave a headless Edge holding
+// the debug port; its stale page would hang every waitFor. Reap it first.
+async function reapStaleEdge() {
+  try {
+    const res = await fetch(`http://127.0.0.1:${PORT}/json/version`)
+    if (!res.ok) return
+  } catch {
+    return // port free
+  }
+  spawnSync(
+    'powershell',
+    [
+      '-NoProfile',
+      '-Command',
+      "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | " +
+        "Where-Object { $_.CommandLine -match 'ops-edge-smoke' } | " +
+        'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }',
+    ],
+    { stdio: 'ignore' },
+  )
+  await sleep(1000)
+}
 
 const edge = spawn(
   EDGE,
@@ -136,6 +167,7 @@ async function logout() {
 }
 
 async function main() {
+  await reapStaleEdge()
   await waitForDevTools()
   const listRes = await fetch(`http://127.0.0.1:${PORT}/json/list`)
   const targets = await listRes.json()
