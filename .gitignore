@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 
+# --- Phase 8 monitoring secrets (compose file-secrets) ---
+deploy/prometheus/scrape_token
+
 # --- Java / Maven ---
 backend/target/
 *.class

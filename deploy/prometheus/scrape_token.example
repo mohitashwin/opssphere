@@ -1,0 +1,7 @@
+# Replace this file with a real random token — never commit the real one.
+# The actual token file is deploy/prometheus/scrape_token (gitignored).
+#
+# Generate with one of:
+#   openssl rand -hex 32
+#   [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+change-me-generate-a-random-token

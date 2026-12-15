@@ -1,0 +1,38 @@
+# OpsSphere — monitoring overlay (Prometheus).
+#
+#   # one-time: create the scrape token (never committed)
+#   #   (on Windows PowerShell)
+#   #   [guid]::NewGuid().ToString('N') | Set-Content deploy\prometheus\scrape_token
+#   #   (on Linux/macOS)
+#   #   openssl rand -hex 32 > deploy/prometheus/scrape_token
+#
+#   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up --build -d
+#   # UI:  http://localhost:8088   Prometheus: http://localhost:9090
+#
+# The token is delivered as a compose file-secret (mounted at
+# /run/secrets/scrape_token) to BOTH the backend and Prometheus — it is
+# never baked into an image or committed to Git.
+
+services:
+  backend:
+    environment:
+      OPSSPHERE_ACTUATOR_SCRAPE_TOKEN_FILE: /run/secrets/scrape_token
+    secrets:
+      - scrape_token
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    secrets:
+      - scrape_token
+    ports:
+      - "9090:9090"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+secrets:
+  scrape_token:
+    file: ./deploy/prometheus/scrape_token

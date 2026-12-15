@@ -1,0 +1,72 @@
+# OpsSphere — local/dev container stack (Phase 8).
+#
+#   docker compose up --build -d          # API + UI + database
+#   OPSSPHERE_DEMO_DATA_ENABLED=true \
+#     docker compose up --build -d        # opt-in synthetic demo dataset
+#
+# Dev-safe defaults live in this file (dev JWT secret, demo disabled).
+# Production must use docker-compose.prod.yml which refuses to start
+# without real secrets. Monitoring uses docker-compose.monitoring.yml.
+#
+# Only the frontend publishes a host port (8088). The database and the
+# backend are reachable exclusively on the compose network; the UI proxies
+# /api/ to the backend inside the network.
+
+name: opssphere
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: opssphere
+      POSTGRES_USER: ${OPSSPHERE_DB_USERNAME:-opssphere_app}
+      POSTGRES_PASSWORD: ${OPSSPHERE_DB_PASSWORD:-opssphere_dev_password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d opssphere"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+    # No host port: only the backend container talks to the database.
+
+  backend:
+    build: ./backend
+    environment:
+      # Internal URL — deliberately NOT the host .env value (localhost
+      # inside a container would be the container itself).
+      OPSSPHERE_DB_URL: jdbc:postgresql://db:5432/opssphere
+      OPSSPHERE_DB_USERNAME: ${OPSSPHERE_DB_USERNAME:-opssphere_app}
+      OPSSPHERE_DB_PASSWORD: ${OPSSPHERE_DB_PASSWORD:-opssphere_dev_password}
+      # Dev-only default; docker-compose.prod.yml requires the real value.
+      OPSSPHERE_JWT_SECRET: ${OPSSPHERE_JWT_SECRET:-dev-only-jwt-secret-0123456789abcdef0123456789abcdef}
+      OPSSPHERE_ENV: ${OPSSPHERE_ENV:-development}
+      OPSSPHERE_DEMO_DATA_ENABLED: ${OPSSPHERE_DEMO_DATA_ENABLED:-false}
+      OPSSPHERE_COOKIE_SECURE: ${OPSSPHERE_COOKIE_SECURE:-false}
+      OPSSPHERE_API_DOCS_ENABLED: ${OPSSPHERE_API_DOCS_ENABLED:-true}
+      OPSSPHERE_CORS_ORIGINS: ${OPSSPHERE_CORS_ORIGINS:-http://localhost:5173,http://localhost:8088}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+    restart: unless-stopped
+    # No host port: the nginx frontend proxies /api/ on the compose network.
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8088:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:

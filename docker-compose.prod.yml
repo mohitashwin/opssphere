@@ -1,0 +1,21 @@
+# OpsSphere — production overlay.
+#
+#   OPSSPHERE_JWT_SECRET=... OPSSPHERE_DB_PASSWORD=... \
+#     docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+#
+# Refuses to start when a real secret is missing (:? instead of :-) and
+# forces the production posture: no demo data, secure cookies, API docs off.
+
+services:
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${OPSSPHERE_DB_PASSWORD:?set OPSSPHERE_DB_PASSWORD in the environment or .env for production}
+
+  backend:
+    environment:
+      OPSSPHERE_ENV: production
+      OPSSPHERE_DEMO_DATA_ENABLED: "false"
+      OPSSPHERE_COOKIE_SECURE: "true"
+      OPSSPHERE_API_DOCS_ENABLED: "false"
+      OPSSPHERE_JWT_SECRET: ${OPSSPHERE_JWT_SECRET:?set OPSSPHERE_JWT_SECRET in the environment or .env for production}
+      OPSSPHERE_DB_PASSWORD: ${OPSSPHERE_DB_PASSWORD:?set OPSSPHERE_DB_PASSWORD in the environment or .env for production}
