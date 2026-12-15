@@ -274,6 +274,8 @@ append-only history/audit): **[docs/DATABASE_DESIGN.md](docs/DATABASE_DESIGN.md)
 | [docs/PROJECT_WALKTHROUGH.md](docs/PROJECT_WALKTHROUGH.md) | 30-second pitch, 2-minute recruiter demo, 5-minute technical demo |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Docker/prod/monitoring runbook, troubleshooting (incl. 502 root cause) |
 | [docs/RESUME_POINTS.md](docs/RESUME_POINTS.md) | ATS bullets, skills inventory, interview soundbites (honest claims only) |
+| [docs/INTERVIEW_PREP.md](docs/INTERVIEW_PREP.md) | 35 project Q&A across 15 topics with source references and follow-ups |
+| [docs/INTERVIEW_EXERCISES.md](docs/INTERVIEW_EXERCISES.md) | 10 hands-on exercises (solutions kept separate) |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | phase-by-phase plan and Definition of Done |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | how to run checks before opening a change |
 
