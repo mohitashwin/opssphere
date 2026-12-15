@@ -210,3 +210,85 @@ Mapping: validation → 400 `VALIDATION_ERROR`; unauthenticated → 401; forbidd
 - Dev: Vite dev server on 5173 proxies `/api` → `localhost:8080` (no CORS pain during development).
 - Prod (Phase 8 containers): nginx serves the built `dist/` and reverse-proxies `/api/` to the backend over the private compose network — one public origin (`http://localhost:8088`), so cookies stay same-site and CORS never applies. Only the frontend publishes a host port; actuator/Swagger are not proxied. (An earlier draft of this document planned Spring-served static files in a single container; the approved Phase 8 topology uses the nginx frontend container instead — see `DEPLOYMENT.md`.)
 - Data fetching: a small typed `apiClient` wrapper attaches the in-memory access token, handles 401 → refresh-once → retry, and maps errors to a toast. No heavyweight data library in v1 (keep dependencies honest).
+
+## 9. Diagrams
+
+### 9.1 Incident lifecycle (typed workflow T1–T7)
+
+Rules are enforced in `IncidentService.transition()`; anything not drawn here → `409 INVALID_TRANSITION`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> OPEN : create (ticket + SLA snapshot)
+    OPEN --> ASSIGNED : T1 ADMIN + assigneeId
+    ASSIGNED --> OPEN : T2 ADMIN (unassign)
+    ASSIGNED --> IN_PROGRESS : T3 assignee starts work
+    IN_PROGRESS --> RESOLVED : T4 assignee + resolutionNote\n(late → RESOLVED_LATE breach, same TX)
+    RESOLVED --> IN_PROGRESS : T5 reopen\nADMIN anytime / EMPLOYEE own ≤72h\n(sla_deadline += time resolved, cycle++)
+    RESOLVED --> CLOSED : T6 ADMIN
+    CLOSED --> IN_PROGRESS : T7 ADMIN\n(clears assignee, shifts SLA, cycle++)
+    CLOSED --> [*]
+```
+
+### 9.2 Idempotent create (crash-consistency limits included)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant I as IncidentController
+    participant K as IdempotencyService
+    participant DB as PostgreSQL
+    C->>I: POST /api/incidents (Idempotency-Key?)
+    alt no key
+        I->>DB: plain create
+        I-->>C: 201
+    else key present
+        K->>DB: INSERT idempotency_keys (PROCESSING)
+        Note over DB: UNIQUE(user, operation, key)<br/>one winner per key
+        alt claim won
+            K->>DB: business insert (incident)
+            K->>DB: UPDATE → COMPLETED + status + body
+            K-->>C: 201
+        else row COMPLETED, same payload hash
+            K-->>C: replay stored status + body
+        else row COMPLETED, different hash
+            K-->>C: 409 IDEMPOTENCY_PAYLOAD_MISMATCH
+        else row PROCESSING, fresh (<300s)
+            K-->>C: 409 IDEMPOTENCY_IN_PROGRESS
+        else row PROCESSING, stale (≥300s)
+            K->>DB: delete stale claim (+metric)
+            Note over K: re-execute request
+        end
+    end
+```
+
+### 9.3 SLA monitoring (snapshot, sweep, late-resolve, reopen)
+
+```mermaid
+flowchart TD
+    A[Incident created] --> B[Snapshot: policy id +<br/>original_sla_deadline + effective sla_deadline]
+    B --> C{now past sla_deadline?}
+    C -- no --> D[Live countdown in UI]
+    C -- yes, still open --> E[SlaMonitorScheduler sweep<br/>every 60s]
+    E --> F[(sla_breaches<br/>UNIQUE incident+cycle<br/>ON CONFLICT DO NOTHING)]
+    F --> G[audit SLA_BREACHED +<br/>counter opssphere.sla.breaches]
+    B --> H[IN_PROGRESS → RESOLVED]
+    H --> I{resolved after deadline?}
+    I -- yes --> J[insert RESOLVED_LATE<br/>in same transaction]
+    J --> F
+    H --> K[Reopen T5/T7]
+    K --> L[sla_deadline += time spent resolved<br/>sla_cycle++]
+    L --> C
+```
+
+### 9.4 CI pipeline (`.github/workflows/ci.yml` — written, not yet run on GitHub)
+
+```mermaid
+flowchart LR
+    S[push / PR / manual] --> B[backend<br/>PostgreSQL service<br/>mvnw verify]
+    S --> F[frontend<br/>npm ci → lint → test → build]
+    S --> C[container<br/>compose config → build →<br/>up --wait → curl smoke → down -v]
+    S --> O[dependency-check<br/>OWASP, failBuildOnCVSS=10<br/>+ suppression file]
+    B -->|failure| AB[(surefire-reports artifact)]
+    O -->|failure| AO[(scan report artifact)]
+```

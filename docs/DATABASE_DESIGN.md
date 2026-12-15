@@ -20,6 +20,8 @@ erDiagram
     users ||--o{ audit_logs : "acts"
     users ||--o{ refresh_tokens : "owns"
     incidents ||--o{ audit_logs : "referenced by"
+    incidents ||--o{ sla_breaches : "recorded in"
+    users ||--o{ idempotency_keys : "owns keys"
 
     users {
         bigint id PK
@@ -117,6 +119,34 @@ erDiagram
         timestamptz revoked_at "nullable = active"
         timestamptz created_at
     }
+
+    ticket_counters {
+        date day PK "UTC day"
+        int next_seq "next number to claim"
+    }
+
+    idempotency_keys {
+        bigint id PK
+        bigint user_id FK
+        varchar operation "e.g. INCIDENT_CREATE"
+        varchar idempotency_key
+        varchar request_fingerprint "sha-256 hex"
+        varchar status "PROCESSING|COMPLETED"
+        int response_status "stored HTTP status"
+        text response_body "stored replay body"
+        timestamptz created_at
+        timestamptz expires_at
+    }
+
+    sla_breaches {
+        bigint id PK
+        bigint incident_id FK
+        int cycle "reopen cycle"
+        varchar breach_kind "OVERDUE_ACTIVE|RESOLVED_LATE"
+        timestamptz detected_at
+        timestamptz deadline_at
+        timestamptz created_at
+    }
 ```
 
 ## 2. Design Decisions
@@ -159,6 +189,27 @@ Format: `INC-<YYYYMMDD>-<4-digit daily sequence>` (e.g. `INC-20261212-0007`).
 
 - `resolved_at` / `closed_at` are nullable timestamps — current status lives in `status`; timestamps are set on transition. On reopen: `resolved_at = NULL` and `sla_deadline` is shifted per FR-S7 (`closed_at` likewise cleared on T7).
 
+### 2.7 Atomic ticket counters (V9 + V11)
+
+- `ticket_counters(day, next_seq)` holds one row per **UTC day**. The generator upserts the current day and claims `next_seq` inside the insert (`ON CONFLICT … DO UPDATE … RETURNING`), so two concurrent creators can never receive the same number — the database serializes them on the row lock.
+- The sequence only ever increments: deleting tickets cannot cause number reuse, and the `UNIQUE (ticket_number)` constraint remains the final correctness backstop (the generator retries on the rare collision — `TICKET_GENERATION_FAILED`).
+- **V11 backfill** derives counters from tickets that already exist (restored pre-V9 backups): parses `INC-YYYYMMDD-NNNN`, skips `INC-DEMO-*`, and `ON CONFLICT … GREATEST(...)` so an existing counter is never lowered. Without it, a day with tickets but no counter row would restart at `0001` and collide.
+
+### 2.8 Idempotency records (V10)
+
+- `idempotency_keys` stores one row per `(user_id, operation, idempotency_key)` — the `UNIQUE` constraint is the arbiter for concurrent identical requests: exactly one insert wins, losers read the winner's row (replay its stored `response_status`/`response_body`, or answer `409` while it is still `PROCESSING`).
+- `request_fingerprint` (SHA-256 of the canonical JSON) distinguishes *same key, different payload* → `409 IDEMPOTENCY_PAYLOAD_MISMATCH` from a genuine replay.
+- Rows expire via `expires_at` (default 24 h) and are swept by `IdempotencyCleanupScheduler`; a `PROCESSING` row older than the processing timeout (default 300 s) is treated as abandoned and reclaimed (Phase 8).
+
+### 2.9 SLA breach events (V7)
+
+- `sla_breaches` is append-only: one row per `(incident_id, cycle)` — the `UNIQUE` constraint makes both writers idempotent (`ON CONFLICT DO NOTHING`): the periodic `SlaMonitorScheduler` sweep for `OVERDUE_ACTIVE` and the synchronous late-resolution write for `RESOLVED_LATE`.
+- `incidents.sla_cycle` increments on reopen so each reopen window gets its own breach records; `detected_at DESC` / `(incident_id, cycle)` indexes serve the admin list and drill-down.
+
+### 2.10 Audit actors outlive users (V8)
+
+- `audit_logs.actor_id` is `ON DELETE SET NULL` (changed in V8 from `RESTRICT`): the append-only log must survive user deletion (FR-L3) — the row is never modified or removed, the actor simply becomes `NULL` ("system"/deleted user).
+
 ## 3. Normalization Analysis
 
 | Normal form | How it is satisfied |
@@ -174,10 +225,16 @@ Format: `INC-<YYYYMMDD>-<4-digit daily sequence>` (e.g. `INC-20261212-0007`).
 | `uk_users_email` | users | UNIQUE (lower(email)) — enforced by storing email lowercased + UNIQUE |
 | `ck_incidents_status` | incidents | status IN ('OPEN','ASSIGNED','IN_PROGRESS','RESOLVED','CLOSED') |
 | `ck_incidents_priority` | incidents | priority IN ('LOW','MEDIUM','HIGH','CRITICAL') |
-| `uk_ticket_number` | incidents | UNIQUE ticket_number |
+| `uk_ticket_number` | incidents | UNIQUE ticket_number (final backstop for the generator) |
 | `ck_comments_kind` | comments | kind IN ('NOTE','TROUBLESHOOTING') |
-| FK all child→parent | * | ON DELETE RESTRICT (except `user_roles` ON DELETE CASCADE for role removal) |
+| FK all child→parent | * | ON DELETE RESTRICT (except `user_roles` ON DELETE CASCADE for role removal; `audit_logs.actor_id` SET NULL per V8) |
 | `ck_sla_priority` | sla_policies | priority IN (4 values) |
+| `ck_sla_breach_kind` | sla_breaches | breach_kind IN ('OVERDUE_ACTIVE','RESOLVED_LATE') |
+| `uq_sla_breach_cycle` | sla_breaches | UNIQUE (incident_id, cycle) — idempotent breach writers |
+| `uq_idempotency_scope` | idempotency_keys | UNIQUE (user_id, operation, idempotency_key) — concurrent-request arbiter |
+| `ck_idempotency_status` | idempotency_keys | status IN ('PROCESSING','COMPLETED') |
+| `pk_ticket_counters` | ticket_counters | PRIMARY KEY (day) — serializes concurrent number claims |
+| `version` | incidents | BIGINT optimistic-lock column (`@Version`); conflicting updates → 409 `CONFLICT` |
 | NOT NULLs | * | status, priority, reporter_id, category_id, sla_deadline, created_at, etc. |
 
 ## 5. Indexes
@@ -196,25 +253,52 @@ Format: `INC-<YYYYMMDD>-<4-digit daily sequence>` (e.g. `INC-20261212-0007`).
 | audit_logs | `(entity_type, entity_id)` | entity drill-down |
 | audit_logs | `(actor_id, created_at)` | actor filter |
 | refresh_tokens | `token_hash` unique | refresh lookup |
+| refresh_tokens | `(user_id)` | per-user revocation listing |
 | user_roles | PK (user_id, role_id) | authz loading |
+| ticket_counters | PK (day) | generator upsert (one row per UTC day) |
+| idempotency_keys | `uq_idempotency_scope` unique | concurrent claim arbitration |
+| idempotency_keys | `(expires_at)` | cleanup scheduler sweep |
+| sla_breaches | `uq_sla_breach_cycle` unique | idempotent breach inserts |
+| sla_breaches | `(detected_at DESC)` | admin breach list, newest first |
+| sla_breaches | `(incident_id, cycle)` | per-incident drill-down |
 
 Rule: every query path used by a list endpoint gets an index; no table is scanned unfiltered in the app's hot paths.
 
 ## 6. Flyway Migration Plan
 
-| File | Contents |
-|---|---|
-| `V1__init_schema.sql` | all tables above, constraints, indexes |
-| `V2__seed_rbac.sql` | roles (ADMIN, ENGINEER, EMPLOYEE) |
-| `V3__seed_categories.sql` | 6 categories |
-| `V4__seed_sla_policies.sql` | 4 priority policies (4h/8h/24h/72h) |
-| `V5__seed_demo_users.sql` | synthetic users per role (passwords from env/seed pattern, bcrypt hashes only) |
+All 11 migrations, as shipped (`backend/src/main/resources/db/migration/`):
+
+| File | Phase | Contents |
+|---|---|---|
+| `V1__init_schema.sql` | 1 | all core tables, constraints, indexes (users, roles, user_roles, categories, sla_policies, incidents, comments, incident_history, audit_logs, refresh_tokens) |
+| `V2__seed_rbac.sql` | 1 | roles (ADMIN, ENGINEER, EMPLOYEE) |
+| `V3__seed_categories.sql` | 1 | 6 categories |
+| `V4__seed_sla_policies.sql` | 1 | 4 priority policies (4h/8h/24h/72h) |
+| `V5__seed_demo_users.sql` | 1 | 3 synthetic users, one per role (documented dev-only BCrypt fixture) |
+| `V6__add_users_last_login_at.sql` | 3 | `users.last_login_at` for admin visibility |
+| `V7__add_sla_breaches.sql` | 6 | `sla_breaches` table + `incidents.sla_cycle` (reopen tracking) |
+| `V8__audit_actor_set_null.sql` | 6 | `audit_logs.actor_id` FK → `ON DELETE SET NULL` (append-only log survives user deletion) |
+| `V9__ticket_counters.sql` | 7 | `ticket_counters(day, next_seq)` — atomic per-day number generation |
+| `V10__idempotency_keys.sql` | 7 | `idempotency_keys` — server-side request idempotency |
+| `V11__ticket_counter_backfill.sql` | 8 | backfill counters from existing tickets (`GREATEST`, skips `INC-DEMO-*`) |
 
 - Naming convention `V<version>__<description>.sql` (double underscore).
 - Migrations are immutable once committed — changes ship as new `V(n+1)` files.
 - Dev/demo data lives in migrations because the app needs roles/categories/policies to function; user passwords are generated from a documented dev-only seed (never a production credential).
+- Verified applied state: `flyway_schema_history` shows 11 rows, all `success = true` (fresh container boot and long-lived dev database alike).
 
-## 7. Relationship Summary (for the README ER section)
+## 7. Concurrency Protection (database-level)
+
+| Concern | Mechanism | Where |
+|---|---|---|
+| Duplicate ticket numbers under parallel creates | `ticket_counters` row upsert claims the next sequence inside a transaction; PK on `day` serializes claimants; `UNIQUE (ticket_number)` + retry is the backstop | `TicketNumberGenerator`, V9/V11 |
+| Duplicate business writes from client retries | `UNIQUE (user_id, operation, idempotency_key)` — one claim wins; losers replay the stored response or get 409 | `IdempotencyService`, V10 |
+| Double-recorded SLA breaches | `UNIQUE (incident_id, cycle)` + `ON CONFLICT DO NOTHING` for both scheduler and synchronous writer | `SlaMonitorScheduler`, V7 |
+| Lost updates on concurrent edits | `incidents.version` optimistic locking (`@Version`); stale `expectedVersion` → 409 `CONFLICT` | `IncidentService` |
+| Two admins demoting the last enabled ADMIN simultaneously | transaction-scoped Postgres advisory lock (`pg_advisory_xact_lock`) serializing the check | `UserService.lockLastAdminCheck` |
+| Refresh-token replay (stolen cookie) | rotation: each refresh revokes the presented token; reuse of a rotated token revokes the whole family | `RefreshTokenService.rotate` |
+
+## 8. Relationship Summary (for the README ER section)
 
 - `users N:M roles` via `user_roles` (RBAC).
 - `users 1:N incidents` twice: `reporter_id` (mandatory) and `assignee_id` (optional) — one table, two FKs, avoids a separate "assignment" table because assignment has no attributes beyond who/when (when lives in `incident_history`).
