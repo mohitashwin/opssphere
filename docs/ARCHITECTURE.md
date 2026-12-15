@@ -208,5 +208,5 @@ Mapping: validation → 400 `VALIDATION_ERROR`; unauthenticated → 401; forbidd
 ## 8. Frontend–Backend Interaction
 
 - Dev: Vite dev server on 5173 proxies `/api` → `localhost:8080` (no CORS pain during development).
-- Prod: Spring Boot serves the built `dist/` as static content (single origin, single container) — simplifies cookies and deployment.
+- Prod (Phase 8 containers): nginx serves the built `dist/` and reverse-proxies `/api/` to the backend over the private compose network — one public origin (`http://localhost:8088`), so cookies stay same-site and CORS never applies. Only the frontend publishes a host port; actuator/Swagger are not proxied. (An earlier draft of this document planned Spring-served static files in a single container; the approved Phase 8 topology uses the nginx frontend container instead — see `DEPLOYMENT.md`.)
 - Data fetching: a small typed `apiClient` wrapper attaches the in-memory access token, handles 401 → refresh-once → retry, and maps errors to a toast. No heavyweight data library in v1 (keep dependencies honest).
