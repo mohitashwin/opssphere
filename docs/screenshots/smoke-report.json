@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T07:06:46.665Z",
+  "generatedAt": "2026-12-15T05:40:33.727Z",
   "results": [
     {
       "name": "login page renders",
@@ -32,6 +32,11 @@
       "detail": ""
     },
     {
+      "name": "dashboard KPI tiles loaded (no skeletons)",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "admin sees Users nav item",
       "ok": true,
       "detail": ""
@@ -39,7 +44,7 @@
     {
       "name": "incident created via UI",
       "ok": true,
-      "detail": "INC-20261214-0001"
+      "detail": "INC-20261215-0070"
     },
     {
       "name": "T1 assignment via dialog works",

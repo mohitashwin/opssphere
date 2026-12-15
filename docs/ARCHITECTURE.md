@@ -187,11 +187,11 @@ Spring Boot 4 specifics that shape the code (see ADR-001):
 
 ### ADR-007 — Polling over SSE for live updates
 
-- **Status:** Accepted (Phase 6, 2026-12-14)
+- **Status:** Accepted (Phase 6, 2026-12-14); rationale corrected in Phase 7, 2026-12-15
 - **Decision:** live-ish data (dashboard aggregates, incident lists, SLA deadlines) refreshes via client-side polling (30 s normal, 15 s on the incidents list) plus React Query invalidation on every mutation. Server-Sent Events are deferred beyond this phase.
-- **Rationale:** the API authenticates with a `Bearer` access token; EventSource cannot set an `Authorization` header, so SSE would require putting the token in the query string — tokens in URLs leak through logs, proxies and browser history. A single-instance fallback of cookie-based SSE does not justify the auth complexity for a product where data freshness within 30 s is sufficient.
+- **Rationale (corrected):** the *native* `EventSource` API cannot set an `Authorization` header, so *that API* would need the token in the query string — tokens in URLs leak through logs, proxies and browser history. Correction: SSE as a technique is not inherently token-in-query — a fetch-based stream reader (`fetch` + `ReadableStream` over `text/event-stream`) sends the Bearer header fine, and cookie-based SSE rides the existing refresh cookie. Polling is still the right v1 trade-off: mutation invalidation already keeps every screen fresh, a single-instance deployment gains little from a held-open stream, and polling reuses the exact authenticated GET paths — one code path to secure, test and observe. Revisit fetch-based SSE if multi-instance scale or sub-second freshness becomes a requirement.
 - **Consequences:** no extra connection state to manage server-side; every screen stays correct after mutations through query invalidation. Trade-off: up to 30 s staleness for passive viewers.
-- **Alternatives rejected:** SSE with token in query (secret leakage), WebSocket (heavier protocol, same auth problem), refresh-token-in-cookie SSE (breaks the CSRF posture designed in ADR-002).
+- **Alternatives rejected:** native `EventSource` with token in query (secret leakage); native `EventSource` with a second cookie-auth stream endpoint (extra CSRF/authorization surface for little gain); WebSocket (heavier protocol, same header problem as `EventSource`); fetch-based SSE (technically viable — deferred, not rejected on security grounds).
 
 ## 7. Error Handling Contract
 
