@@ -134,7 +134,7 @@ Tasks:
 **Acceptance criteria:**
 
 - `docker compose config` valid; images build locally (requires Docker Desktop — install was deferred; if unavailable, builds validated in CI and clearly reported as such).
-- CI workflow runs green on a branch push — actual run URL reported after repo publication (Phase 10).
+- CI workflow runs green on a branch push — achieved: run 49831470853 (2026-12-16), all four jobs; URL in `docs/DEPLOYMENT.md` §9.
 - Health checks verified (`/actuator/health` inside network).
 
 ## Phase 9 — Documentation and screenshots

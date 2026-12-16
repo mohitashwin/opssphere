@@ -459,9 +459,11 @@ exist in this repository.
   **dependency-check** (OWASP, NVD cache keyed on pom.xml). Permissions
   pinned to `contents: read`; no deploy/push steps ever.
 - *Files:* `.github/workflows/ci.yml`.
-- *Evidence:* workflow file exists; **has never run on GitHub yet** —
-  local equivalents all green (Phase 10). Do not claim CI-green until the
-  first real run completes.
+- *Evidence:* all four jobs green on GitHub — run
+  [49831470853](https://github.com/mohitashwin/opssphere/actions/runs/49831470853)
+  (2026-12-16): backend 1m47s, frontend 39s, container 1m32s,
+  dependency-check 5m39s (NVD key consumed, 448,115 records, 122 MB
+  data cache saved). Local equivalents also green (Phase 10).
 - *Follow-up:* "Why not one big job?" — parallelism + clearer failure
   attribution; service containers only where needed (backend).
 

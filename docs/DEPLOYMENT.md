@@ -189,8 +189,13 @@ business records (audit trail).
    optional `NVD_API_KEY` repo secret), fails on CVSS ≥ 10 outside the
    documented suppressions.
 
-The workflow has not been executed on GitHub from this machine (project
-policy: no remote publish) — treat its first real run as the verification.
+Verified on GitHub: run
+[49831470853](https://github.com/mohitashwin/opssphere/actions/runs/49831470853)
+(2026-12-16) passed **all four jobs** — backend 1m47s, frontend 39s,
+container 1m32s, dependency-check 5m39s. The dependency-check job
+consumed the `NVD_API_KEY` secret (masked in logs) to download the
+448,115-record NVD dataset and cached it (122 MB) for later runs;
+the CVSS ≥ 10 gate and the documented suppressions were unchanged.
 
 ## 10. Dependency security (OWASP)
 

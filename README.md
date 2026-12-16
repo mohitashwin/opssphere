@@ -1,5 +1,7 @@
 # OpsSphere
 
+[![CI](https://github.com/mohitashwin/opssphere/actions/workflows/ci.yml/badge.svg)](https://github.com/mohitashwin/opssphere/actions/workflows/ci.yml)
+
 Internal IT incident management: employees report issues, engineers resolve
 them under defined SLA targets, and administrators assign work, configure
 SLAs, audit every action and analyze operational health — replacing the
@@ -372,8 +374,10 @@ cd backend; .\mvnw.cmd org.owasp:dependency-check-maven:12.1.8:check `
 
 CI (`.github/workflows/ci.yml`) runs the same four jobs — backend tests
 against a PostgreSQL service, frontend lint/test/build, compose
-config+build+boot smoke, and the OWASP gate — on every push. It starts
-running once the repository is published (Phase 10).
+config+build+boot smoke, and the OWASP gate — on every push. All four
+jobs passed on GitHub: run
+[49831470853](https://github.com/mohitashwin/opssphere/actions/runs/49831470853)
+(2026-12-16).
 
 Verified results at the Phase 9 closeout: backend **166/166**, frontend
 **72/72** + lint 0, browser smoke **23/23**, OWASP exit 0 (two

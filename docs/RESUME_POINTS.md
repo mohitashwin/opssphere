@@ -97,10 +97,10 @@ API, security review, deployment runbook).
 
 - The project is a **portfolio/educational** system; it has no commercial
   users or production traffic. Do not claim otherwise.
-- CI (`.github/workflows/ci.yml`) is written — do not claim "CI green"
-  until the workflow has actually run on GitHub; quote the local
-  equivalents instead (166/166, 72/72 + lint, 23/23 smoke, OWASP exit 0
-  with 2 suppressed CVEs).
+- CI (`.github/workflows/ci.yml`) has run green on GitHub — run
+  49831470853 (2026-12-16), all four jobs; quote the run URL. Local
+  equivalents: 166/166, 72/72 + lint, 23/23 smoke, OWASP exit 0
+  with 2 suppressed CVEs.
 - The idempotency design is **not fully crash-consistent**: a crash after
   the business commit can lead to duplicate execution after stale-claim
   recovery. Never describe it as "exactly-once" or "crash-consistent".
@@ -121,8 +121,8 @@ how candidates get caught out.
 | JWT + rotating refresh cookies, RBAC | Yes | **Yes** — auth/visibility suites + live browser smoke |
 | Docker/nginx stack incl. stale-DNS fix | Yes | **Yes** — bug reproduced and fix verified against a recreated backend |
 | Prometheus + scrape token | Yes | **Yes, locally** — target scraped `up=1` on this machine; no long-running production metrics |
-| GitHub Actions CI | Workflow authored in full | **Not yet** — never executed on GitHub; say "written, first run pending" until it has run |
-| OWASP dependency scanning | Configured + suppressions documented | **Yes, locally** — exit 0 on this machine; NVD data freshness depends on last run |
+| GitHub Actions CI | Workflow authored in full | **Yes** — all four jobs green on GitHub (run 49831470853, 2026-12-16) |
+| OWASP dependency scanning | Configured + suppressions documented | **Yes** — exit 0 locally and in CI (run 49831470853); NVD data cached in Actions |
 | Production operations | No production deployment exists | **No** — do not imply production experience |
 
 ## 8. Describing AI-assisted development (accurate phrasing)

@@ -281,7 +281,7 @@ flowchart TD
     L --> C
 ```
 
-### 9.4 CI pipeline (`.github/workflows/ci.yml` — written, not yet run on GitHub)
+### 9.4 CI pipeline (`.github/workflows/ci.yml` — all four jobs green, run 49831470853)
 
 ```mermaid
 flowchart LR

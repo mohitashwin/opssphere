@@ -156,7 +156,7 @@ Run this as a **story with four acts**; each act ends with evidence.
 | Scrape-token wrapper | `security/ActuatorScrapeTokenFilter.java` |
 | nginx proxy + stale-DNS fix | `frontend/nginx.conf` |
 | Docker stack / healthchecks | `docker-compose.yml`, `Dockerfile`s |
-| CI (written, not yet run on GitHub) | `.github/workflows/ci.yml` |
+| CI (four jobs green on GitHub, run 49831470853) | `.github/workflows/ci.yml` |
 
 ---
 
