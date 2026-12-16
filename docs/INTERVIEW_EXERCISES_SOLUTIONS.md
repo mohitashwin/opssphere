@@ -239,10 +239,12 @@ exist for claims/stale_claims).
 
 **(c)** Documented in `docs/API.md` §6: a crash inside the window leaves
 `PROCESSING` up to `processing-timeout-seconds` (300 s); retries receive
-`409 IDEMPOTENCY_IN_PROGRESS` until the sweep reclaims it (then the
-request re-executes; counter `opssphere.idempotency.stale_claims`
-increments). The API answers the *client* with 409 + message telling them
-to retry after the window — and the metric tells *operators* it happened.
+`409 IDEMPOTENCY_IN_PROGRESS` until the sweep reclaims it — and **because
+the reclaim re-executes the request, a retry after recovery can create a
+duplicate if the original business TX committed (duplicate execution is
+not impossible; the outbox pattern is the fix)**. Counter
+`opssphere.idempotency.stale_claims` tells operators it happened; the API
+answers the *client* with 409 + a retry-after message in the meantime.
 
 ---
 

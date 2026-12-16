@@ -223,12 +223,15 @@ an explicit removal condition.
 
 ## 12. Known limitations
 
-* **Idempotency residual window:** a crash *between* the business commit
-  and the idempotency replay-persistence write leaves a `PROCESSING` row;
-  retries recover automatically after the processing timeout
-  (`OPSSPHERE_IDEMPOTENCY_PROCESSING_TIMEOUT_SECONDS`, default 300 s) —
-  until then the API answers `409` for that key. Full atomicity would
-  require writing the replay row inside the business transaction.
+* **Idempotency residual window (not fully crash-consistent):** a crash
+  *between* the business commit and the idempotency replay-persistence
+  write leaves a `PROCESSING` row; retries answer `409` until the
+  processing timeout (`OPSSPHERE_IDEMPOTENCY_PROCESSING_TIMEOUT_SECONDS`,
+  default 300 s) reclaims the claim — **and because the reclaim
+  re-executes the request, a retry after recovery can create a duplicate
+  incident if the original business TX had committed.** Full atomicity
+  would require writing the replay row inside the business transaction
+  (outbox pattern).
 * **Refresh-token revocation** is per-token (rotation + reuse detection),
   not a global "log out all devices" list.
 * **Grafana** is not part of the stack (see §6).

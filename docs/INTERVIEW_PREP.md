@@ -242,20 +242,27 @@ exist in this repository.
 - *Follow-up:* "Why hash the payload?" — prevents silently replaying a
   different request that reused the key.
 
-**Q16. What's the crash-consistency hole, and what did you do about it?**
-- *Concept:* two writes (business + metadata) without one TX leaves a gap.
+**Q16. What's the idempotency crash window — and is it really crash-consistent?**
+- *Concept:* two writes (business + metadata) without one TX leaves a gap;
+  closing the gap either way costs something.
 - *OpsSphere:* gap = crash after business commit, before COMPLETED write →
   claim stuck PROCESSING → retries get 409 for up to the 24 h TTL.
-  Phase 8 fix: `clearStaleProcessing` reclaims claims older than 300 s and
-  increments `opssphere.idempotency.stale_claims` — window shrunk from
-  "forever" to ≤ 5 min. Full atomicity would need the replay row inside the
-  business TX (rejected: a failed business op would roll back the claim and
-  allow double-execution on retry).
+  Phase 8: `clearStaleProcessing` reclaims claims older than 300 s and
+  increments `opssphere.idempotency.stale_claims` — the stuck-409 window
+  shrinks to ≤ 5 min. **Honest limitation: this is NOT full
+  crash-consistency — after the reclaim, a retry re-executes the business
+  work, so if the original business TX had committed, a duplicate incident
+  can be created. Duplicate execution is not impossible.** The alternative
+  (replay row inside the business TX) was rejected for v1 because a failed
+  business op would roll back the claim and allow double-execution on
+  retry; the real fix is an outbox row written in the business TX with a
+  separate completion marker.
 - *Files:* `IdempotencyService.clearStaleProcessing`, `IdempotencyCleanupScheduler`.
-- *Evidence:* `IdempotencyStaleRecoveryTest` (fresh → 409; stale → executes).
+- *Evidence:* `IdempotencyStaleRecoveryTest` (fresh → 409; stale → executes
+  again — the test name says "recovery", not "deduplication").
 - *Follow-up:* "Design the perfect version." — outbox table written in the
-  business TX; consumer marks completion; or write claim+business in one TX
-  with a separate "completion" record.
+  business TX; consumer marks completion; exactly-once becomes
+  at-least-once execution + dedupe on a unique business key.
 
 ## 7. SLA management
 

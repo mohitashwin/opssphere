@@ -68,10 +68,16 @@ fresh `PROCESSING` → `409 IDEMPOTENCY_IN_PROGRESS`, different SHA-256
 payload fingerprint → `409 IDEMPOTENCY_PAYLOAD_MISMATCH`. On work failure
 the claim is released so the same key can retry cleanly.
 
-Crash consistency (Phase 8): `clearStaleProcessing` treats a `PROCESSING`
-row older than `processing-timeout-seconds` (default 300 s) as abandoned —
-deletes it, increments `opssphere.idempotency.stale_claims`, and re-claims,
-so the residual window shrinks from "forever (24 h TTL)" to "≤ 5 minutes".
+Crash handling (Phase 8, **partial**): `clearStaleProcessing` treats a
+`PROCESSING` row older than `processing-timeout-seconds` (default 300 s)
+as abandoned — deletes it, increments `opssphere.idempotency.stale_claims`,
+and lets the next retry claim and execute. This shrinks the "stuck 409"
+window from 24 h to ≤ 5 minutes, **but it is not full crash-consistency**:
+if the crash happened *after* the business insert committed, the reclaim
+means the next retry **re-executes the business work and can create a
+second ticket** — duplicate execution is possible in that window. Exactly-once
+would require the replay row to commit atomically with the business row
+(outbox pattern), which v1 deliberately does not do.
 
 **Code.** `idempotency/IdempotencyService.java` (claim → execute →
 complete/release, `clearStaleProcessing`), `IdempotencyCleanupScheduler`,

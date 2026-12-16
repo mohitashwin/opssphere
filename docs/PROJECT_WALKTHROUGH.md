@@ -25,7 +25,7 @@ docker compose up -d --build
 > (open → assigned → in progress → resolved → closed), and every ticket
 > carries an **SLA deadline with a pause-on-reopen rule** and immutable
 > evidence when it's breached. It's a full-stack app: React 19 + Vite on the
-> front, Spring Boot 3 on the back, PostgreSQL with Flyway migrations,
+> front, Spring Boot 4.2 on the back, PostgreSQL with Flyway migrations,
 > Prometheus metrics, and it ships as a Docker stack with an nginx reverse
 > proxy. The interesting parts aren't the CRUD — they're the concurrency
 > guarantees: atomic ticket numbering, idempotent creates, last-admin

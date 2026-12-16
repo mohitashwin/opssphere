@@ -213,8 +213,12 @@ With an `Idempotency-Key` header (≤ 100 chars):
 5. **No header → plain execution** (backward compatible).
 
 Known limitation: a crash between the business commit and the replay-row
-write leaves `PROCESSING` until the stale timeout; until then retries get
-`409` (see `docs/ENGINEERING_CASE_STUDIES.md` §2).
+write leaves `PROCESSING` until the stale timeout — retries in that window
+get `409`. **After the stale-claim reclaim, a retry re-executes the
+business work, so a duplicate incident can be created in that scenario**;
+duplicate execution is not impossible. Exactly-once would require the
+replay row to commit in the same transaction as the business row (outbox
+pattern). See `docs/ENGINEERING_CASE_STUDIES.md` §2.
 
 ## 7. Error contract
 

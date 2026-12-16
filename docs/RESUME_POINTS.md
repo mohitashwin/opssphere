@@ -10,7 +10,7 @@ three bullets (they describe the same project).
 **Option A — full-stack + reliability angle**
 
 > Built OpsSphere, a full-stack IT incident-management platform (React 19,
-> Spring Boot 3, PostgreSQL/Flyway, Docker/nginx) featuring a typed
+> Spring Boot 4.2, PostgreSQL/Flyway, Docker/nginx) featuring a typed
 > incident workflow, role-based access control, and SLA tracking with
 > pause-on-reopen semantics — 166 backend + 72 frontend automated tests,
 > CI pipeline, and Prometheus observability.
@@ -19,10 +19,10 @@ three bullets (they describe the same project).
 
 > Designed and implemented concurrency-safe backend mechanics in a
 > Spring Boot incident-management system: atomic per-day ticket numbering
-> (row-locked counters), idempotent POST with crash-consistent replay,
-> optimistic-lock workflow transitions, and an advisory-lock guard that
-> makes last-admin demotion impossible under concurrent requests — each
-> proven by dedicated tests.
+> (row-locked counters), idempotent POST with key-based claim/replay
+> (documented crash-window limitation), optimistic-lock workflow
+> transitions, and an advisory-lock guard that makes last-admin demotion
+> impossible under concurrent requests — each proven by dedicated tests.
 
 **Option C — debugging/ops angle**
 
@@ -45,7 +45,7 @@ three bullets (they describe the same project).
 > team: employees raise tickets, engineers work them through a validated
 > state machine, and admins manage users, SLA policies, and an append-only
 > audit trail. I built the full stack — React 19/Vite/TypeScript front end
-> with route-level code splitting, Spring Boot 3/Java 21 back end with
+> with route-level code splitting, Spring Boot 4.2/Java 21 back end with
 > JPA/Hibernate and Flyway migrations on PostgreSQL, JWT auth with
 > rotating refresh tokens, and a Docker Compose deployment with nginx,
 > Prometheus, and health-checked services. Reliability work includes
@@ -62,7 +62,7 @@ three bullets (they describe the same project).
 Testing Library, route-based code splitting, accessible form/table
 patterns.
 
-**Backend:** Spring Boot 3 (Spring Security, Spring Data JPA, Bean
+**Backend:** Spring Boot 4.2 (Spring Security, Spring Data JPA, Bean
 Validation, Actuator), Hibernate ORM, Flyway, Jackson, Micrometer/Prometheus.
 
 **Data:** PostgreSQL (constraints, indexes, advisory locks, `ON CONFLICT`,
@@ -97,10 +97,52 @@ API, security review, deployment runbook).
 
 - The project is a **portfolio/educational** system; it has no commercial
   users or production traffic. Do not claim otherwise.
-- CI (`.github/workflows/ci.yml`) is written but has **never run on
-  GitHub** — do not claim "CI green"; claim the local equivalents
-  (166/166, 72/72 + lint, 23/23 smoke, OWASP exit 0 with 2 suppressed CVEs).
+- CI (`.github/workflows/ci.yml`) is written — do not claim "CI green"
+  until the workflow has actually run on GitHub; quote the local
+  equivalents instead (166/166, 72/72 + lint, 23/23 smoke, OWASP exit 0
+  with 2 suppressed CVEs).
+- The idempotency design is **not fully crash-consistent**: a crash after
+  the business commit can lead to duplicate execution after stale-claim
+  recovery. Never describe it as "exactly-once" or "crash-consistent".
 - Screenshots in `docs/screenshots/` are real captures from the local
   container stack.
-- Test/quality numbers above were re-verified in Phase 9 on this machine;
+- Test/quality numbers above were re-verified in Phase 10 on this machine;
   rerun the commands in `README.md` → Testing before quoting them.
+
+## 7. Implemented features vs. independently demonstrated proficiency
+
+State these separately on a resume or in interviews — conflating them is
+how candidates get caught out.
+
+| Area | Implemented in the project | Independently demonstrated? |
+|---|---|---|
+| Backend concurrency (atomic counters, advisory lock, optimistic locking) | Yes, with dedicated race tests | **Yes** — written, run and re-verified locally (166/166, Phase 10) |
+| Idempotency claim/replay | Yes, with documented crash-window limitation | **Yes** — behavior proven by tests; limitation stated honestly |
+| JWT + rotating refresh cookies, RBAC | Yes | **Yes** — auth/visibility suites + live browser smoke |
+| Docker/nginx stack incl. stale-DNS fix | Yes | **Yes** — bug reproduced and fix verified against a recreated backend |
+| Prometheus + scrape token | Yes | **Yes, locally** — target scraped `up=1` on this machine; no long-running production metrics |
+| GitHub Actions CI | Workflow authored in full | **Not yet** — never executed on GitHub; say "written, first run pending" until it has run |
+| OWASP dependency scanning | Configured + suppressions documented | **Yes, locally** — exit 0 on this machine; NVD data freshness depends on last run |
+| Production operations | No production deployment exists | **No** — do not imply production experience |
+
+## 8. Describing AI-assisted development (accurate phrasing)
+
+This project was built with **AI-assisted development tooling** (an
+AI coding agent) under your direction. Describe it neither as
+purely-handwritten nor as "the AI built it". Accurate framing:
+
+> "I built OpsSphere using AI-assisted coding tools. I owned the
+> requirements, architecture decisions and phase-by-phase approvals,
+> reviewed the produced code and documentation, and personally ran and
+> interpreted every verification suite — 166 backend tests, 72 frontend
+> tests, browser smoke, OWASP scan — before accepting each change. The AI
+> accelerated implementation; design authority, quality gates and the
+> honesty of every claim in the docs stayed with me."
+
+Interview rules of thumb:
+- Volunteer the tooling before being asked — interviewers care about
+  *judgment*, and hiding assistance looks worse than disclosing it.
+- Pair every AI-assisted claim with something **you** verified: a test
+  you ran, a bug you reproduced, a trade-off you chose.
+- Never claim tools you did not use, and never claim a suite is green
+  without having run it yourself.

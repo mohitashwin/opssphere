@@ -400,8 +400,11 @@ see `docs/DEPLOYMENT.md` §10).
 
 - Access tokens are stateless — revoking one before its 15-minute expiry
   is not possible (refresh revocation stops new issuance).
-- A crash between the business commit and the idempotency replay-write can
-  409 until the stale-claim timeout (default 300 s) recovers it.
+- A crash between the business commit and the idempotency replay-write
+  blocks retries with 409 until the stale-claim timeout (default 300 s);
+  after that recovery a retry re-executes and **can create a duplicate
+  incident** — exactly-once would require an outbox (documented in
+  `docs/ENGINEERING_CASE_STUDIES.md` §2).
 - Live data refreshes by polling (up to 30 s staleness) — fetch-based SSE
   is a documented future option (ADR-007).
 - Two swagger-ui DOMPurify CVEs are suppressed with an explicit removal
