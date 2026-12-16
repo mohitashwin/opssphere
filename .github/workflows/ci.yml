@@ -42,8 +42,10 @@ jobs:
           java-version: '21'
           cache: maven
       - name: Grant execute bit for mvnw
+        working-directory: backend
         run: chmod +x mvnw
       - name: Run tests (Flyway migrates the CI database on boot)
+        working-directory: backend
         run: ./mvnw -B -ntp verify
       - name: Upload test reports on failure
         if: failure()
@@ -126,6 +128,7 @@ jobs:
           restore-keys: |
             dependency-check-data-${{ runner.os }}-
       - name: Grant execute bit for mvnw
+        working-directory: backend
         run: chmod +x mvnw
       - name: Scan dependencies (fails on CVSS >= 10 outside suppressions)
         working-directory: backend
