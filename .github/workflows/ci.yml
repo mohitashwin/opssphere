@@ -133,14 +133,20 @@ jobs:
       - name: Scan dependencies (fails on CVSS >= 10 outside suppressions)
         working-directory: backend
         run: |
+          set -o pipefail
           for attempt in 1 2 3; do
             if ./mvnw -B -ntp org.owasp:dependency-check-maven:12.1.8:check \
+                -DnvdApiKeyEnvironmentVariable=NVD_API_KEY \
                 -DfailBuildOnCVSS=10 \
                 -Dformats=JSON,HTML \
-                -DsuppressionFile=dependency-check-suppressions.xml; then
+                -DsuppressionFile=dependency-check-suppressions.xml 2>&1 | tee scan-output.log; then
               exit 0
             fi
-            echo "Attempt $attempt failed (likely transient NVD API error, e.g. 524); retrying in 60s..."
+            if grep -qE 'identified with vulnerabilities|exceed the CVSS threshold' scan-output.log; then
+              echo "Genuine vulnerability findings detected - failing immediately without retry."
+              exit 1
+            fi
+            echo "Attempt $attempt failed (likely transient infrastructure error, e.g. NVD 524); retrying in 60s..."
             sleep 60
           done
           exit 1
